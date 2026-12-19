@@ -89,7 +89,7 @@ Merged pull requests by the maintainer that use the method this skill teaches. E
 | fast_hdbscan | Group tree rows by parent once, not one scan per cluster | 13× faster `get_plot_data` (300k points) | [#108](https://github.com/TutteInstitute/fast_hdbscan/pull/108) |
 | hdbscan | DBCV without stacking three square matrices | −60% peak memory (3 × 4,000 points, macOS) | [#762](https://github.com/scikit-learn-contrib/hdbscan/pull/762) |
 | clickhouse-connect | Decode `Map` columns in Cython | −63% decode time (200k rows, macOS) | [#1207](https://github.com/ClickHouse/clickhouse-connect/pull/1207) |
-| datamapplot | Cache the compiled medoid kernels | −94% time in a warm process (macOS) | [#233](https://github.com/TutteInstitute/datamapplot/pull/233) |
+| datamapplot | Cache the compiled medoid kernels | −94% time in a new process with the disk cache written (macOS) | [#233](https://github.com/TutteInstitute/datamapplot/pull/233) |
 | hdbscan | One typed loop for membership vectors | 1.87× faster (20k-40k points) | [#764](https://github.com/scikit-learn-contrib/hdbscan/pull/764) |
 | Bend | `Map.set` updates in one walk of the trie | −34% time, −28% peak RSS (320k updates, Linux VM) | [#2203](https://github.com/bendlang/bend/pull/2203) |
 | Mole | Start each Gatekeeper check as soon as its app is planned | −19.8% time (one Mac, 17 apps) | [#2073](https://github.com/tw93/Mole/pull/2073) |

@@ -41,4 +41,6 @@ The README cites 283 merged pull requests across 27 open-source projects. That c
 author:sebastianbreguel is:pr is:merged is:public -user:sebastianbreguel
 ```
 
-It leaves out the maintainer's own repositories, the repositories of employers, and two university course repositories. The count changes as new PRs merge.
+The query also excludes the organizations of the maintainer's employers with `-org:` terms, left out here. That search returned 287 PRs in 29 repositories. Two of those are university course repositories (`kaimashimo/dl4bm-project` and `Larraguibel/DNN_neuroscience`, 4 PRs together), so they are not counted: 287 − 4 = 283 PRs and 29 − 2 = 27 projects.
+
+The count changes as new PRs merge.
