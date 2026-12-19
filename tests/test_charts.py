@@ -45,6 +45,9 @@ def test_headline_factors() -> None:
     assert round(result_for("https://github.com/scikit-learn-contrib/hdbscan/pull/764").improvement_factor, 2) == 1.87
 
 
-def test_hero_best_speedup_comes_from_a_time_result() -> None:
-    best = max(render_charts.RESULTS, key=lambda result: result.improvement_factor)
+def test_hero_ignores_a_memory_result_with_a_bigger_factor() -> None:
+    memory_win = render_charts.Result("example", "change", "peak memory", "memory", 100, 1, "MiB",
+                                      "https://github.com/example/example/pull/1")
+    best = render_charts.best_time_result([*render_charts.RESULTS, memory_win])
     assert best.kind == "time"
+    assert render_charts.format_factor_number(best.improvement_factor) in render_charts.hero_chart(render_charts.THEMES["light"])

@@ -114,9 +114,13 @@ def svg(height: int, theme: dict[str, str], title: str, body: list[str]) -> str:
     ])
 
 
-def header(theme: dict[str, str], eyebrow: str, title: str, subtitle: str) -> list[str]:
+def eyebrow(theme: dict[str, str], label: str) -> str:
+    return text(MARGIN, 46, escape(label.upper()), size=11, fill=theme["series"], weight=700, letter_spacing=1.4)
+
+
+def header(theme: dict[str, str], label: str, title: str, subtitle: str) -> list[str]:
     return [
-        text(MARGIN, 46, escape(eyebrow.upper()), size=11, fill=theme["series"], weight=700, letter_spacing=1.4),
+        eyebrow(theme, label),
         text(MARGIN, 78, escape(title), size=24, fill=theme["text"], weight=700),
         text(MARGIN, 102, escape(subtitle), size=14, fill=theme["muted"]),
     ]
@@ -131,8 +135,9 @@ def footer(theme: dict[str, str], height: int) -> list[str]:
     ]
 
 
-def format_factor(factor: float) -> str:
-    return f"{factor:.1f}×"
+def format_factor_number(factor: float) -> str:
+    decimals = 2 if factor < 2 else 1
+    return f"{factor:.{decimals}f}"
 
 
 def emphasized_value(x: float, y: float, number: str, unit: str, theme: dict[str, str], *, size: int,
@@ -141,9 +146,19 @@ def emphasized_value(x: float, y: float, number: str, unit: str, theme: dict[str
                 fill=theme["text"], weight=700, anchor=anchor, letter_spacing=-0.5)
 
 
-def ranked_rows(theme: dict[str, str], rows: list[tuple[Result, float, str, str, str]]) -> list[str]:
+@dataclass(frozen=True)
+class RankedRow:
+    result: Result
+    fill_share: float
+    number: str
+    unit: str
+    caption: str
+
+
+def ranked_rows(theme: dict[str, str], rows: list[RankedRow]) -> list[str]:
     body = []
-    for index, (result, fill_share, number, unit, caption) in enumerate(rows):
+    for index, row in enumerate(rows):
+        result, fill_share, number, unit, caption = row.result, row.fill_share, row.number, row.unit, row.caption
         y = HEADER_HEIGHT + index * ROW_HEIGHT
         body.append(text(MARGIN, y + 20, escape(result.project), size=15, fill=theme["text"], weight=600))
         body.append(text(MARGIN, y + 39, escape(result.metric), size=12, fill=theme["muted"]))
@@ -158,17 +173,20 @@ def chart_height(row_count: int) -> int:
     return HEADER_HEIGHT + ROW_HEIGHT * row_count + FOOTER_HEIGHT
 
 
+def best_time_result(results: list[Result]) -> Result:
+    return max((result for result in results if result.kind == "time"), key=lambda result: result.improvement_factor)
+
+
 def hero_chart(theme: dict[str, str]) -> str:
-    best = max((result for result in RESULTS if result.kind == "time"), key=lambda result: result.improvement_factor)
+    best = best_time_result(RESULTS)
     height = 176
     stats = [
         (str(MERGED_OSS_PRS), "", "merged open-source pull requests"),
         (str(OSS_PROJECTS), "", "projects, from XGBoost to UMAP"),
-        (f"{best.improvement_factor:.1f}", "×", "best measured speedup"),
+        (format_factor_number(best.improvement_factor), "×", "best measured speedup"),
     ]
     stat_width = (WIDTH - 2 * MARGIN) / len(stats)
-    body = [text(MARGIN, 46, "AGENT COMPLEXITY OPTIMIZER", size=11, fill=theme["series"], weight=700,
-                 letter_spacing=1.4)]
+    body = [eyebrow(theme, "Agent complexity optimizer")]
     for index, (number, unit, label) in enumerate(stats):
         x = MARGIN + index * stat_width
         if index:
@@ -182,8 +200,9 @@ def speedup_chart(theme: dict[str, str]) -> str:
     ranked = sorted(RESULTS, key=lambda result: result.improvement_factor, reverse=True)
     largest = ranked[0].improvement_factor
     rows = [
-        (result, result.improvement_factor / largest, f"{result.improvement_factor:.1f}", "×",
-         "less memory" if result.kind == "memory" else "faster")
+        RankedRow(result=result, fill_share=result.improvement_factor / largest,
+                  number=format_factor_number(result.improvement_factor), unit="×",
+                  caption="less memory" if result.kind == "memory" else "faster")
         for result in ranked
     ]
     height = chart_height(len(rows))
@@ -199,8 +218,8 @@ def speedup_chart(theme: dict[str, str]) -> str:
 def before_after_chart(theme: dict[str, str]) -> str:
     ranked = sorted(RESULTS, key=lambda result: result.remaining_share)
     rows = [
-        (result, result.remaining_share, f"−{1 - result.remaining_share:.0%}", "",
-         "memory" if result.kind == "memory" else "time")
+        RankedRow(result=result, fill_share=result.remaining_share, number=f"−{1 - result.remaining_share:.0%}",
+                  unit="", caption=f"less {result.kind}")
         for result in ranked
     ]
     height = chart_height(len(rows))

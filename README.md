@@ -91,7 +91,7 @@ Merged pull requests by the maintainer that use the method this skill teaches. E
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/speedups-dark.svg">
-  <img alt="Improvement factor per optimization: datamapplot 15.9x, fast_hdbscan 13.0x, clickhouse-connect 2.7x, hdbscan 2.5x less memory, hdbscan 1.9x faster, Bend 1.6x, Mole 1.2x" src="docs/assets/speedups-light.svg">
+  <img alt="Improvement factor per optimization: datamapplot 15.9x, fast_hdbscan 13.0x, clickhouse-connect 2.7x, hdbscan 2.5x less memory, hdbscan 1.87x faster, Bend 1.63x, Mole 1.23x" src="docs/assets/speedups-light.svg">
 </picture>
 
 | Project | Optimization | Result | PR |
