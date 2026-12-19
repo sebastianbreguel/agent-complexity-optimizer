@@ -13,10 +13,6 @@ rows = list(csv.DictReader(l for l in open(path) if not l.startswith("#")))
 if not rows:
     sys.exit("no samples")
 metrics = [c for c in rows[0] if c not in ("pair", "side", "exit", "digest")]
-if "digest" in rows[0]:
-    found = {r["digest"] for r in rows}
-    if "" in found or len(found) != 1:
-        sys.exit(f"outputs differ or a digest is missing: {sorted(found)}")
 pairs = {}
 for r in rows:
     if r["side"] not in ("base", "branch"):
@@ -29,6 +25,10 @@ for r in rows:
     if r["side"] in pairs.setdefault(r["pair"], {}):
         sys.exit(f"pair {r['pair']} has two {r['side']} samples")
     pairs[r["pair"]][r["side"]] = values
+if "digest" in rows[0]:
+    found = {r["digest"] for r in rows}
+    if "" in found or len(found) != 1:
+        sys.exit(f"outputs differ or a digest is missing: {sorted(found)}")
 if any(len(p) != 2 for p in pairs.values()):
     sys.exit("incomplete pair: every pair needs one base and one branch sample")
 if len(pairs) < MIN_PAIRS:

@@ -1,11 +1,11 @@
 
 # Perf scout: find an upstream performance contribution
 
-Use this mode to find a measurable time or memory win in an open-source repository and send it upstream. Every result in [docs/real-world-optimizations.md](../../../../docs/real-world-optimizations.md) was found and measured with this workflow.
+Use this mode to find a measurable time or memory win in an open-source repository and send it upstream. Every result in [docs/real-world-optimizations.md](https://github.com/sebastianbreguel/agent-complexity-optimizer/blob/main/docs/real-world-optimizations.md) was found and measured with this workflow.
 
 Find a **hot path** in a realistic workload, match it against the playbook, measure the fix, and filter out wins a maintainer would not take. A finding is worth sending when it is measured on realistic use, matters to users of that repo, keeps behavior identical, and fits the repo's complexity budget. Zero surviving findings is a valid result.
 
-Playbook: [patterns.md](patterns.md) (proven in merged PRs) and [general.md](general.md) (well-known leads per language). Protocol: [measure.md](measure.md) (how to prove it). Kit: [scripts/perf-scout/](../../scripts/perf-scout/).
+Playbook: [patterns.md](patterns.md) (proven in merged PRs) and [general.md](general.md) (well-known leads per language). Protocol: [measure.md](measure.md) (how to prove it). Kit: [scripts/perf-scout/](../../scripts/perf-scout/), called `<kit>` below (installed for Claude Code at `~/.claude/complexity-optimizer/perf-scout/`).
 
 ## 0. Gate the repo
 
@@ -37,7 +37,7 @@ Done when: the saved workload has a repeatable baseline and up to three attribut
 
 For each hot site, walk [patterns.md](patterns.md) (proven in merged PRs) and name the pattern; when none fits, walk [general.md](general.md) (well-known leads per language), else mark it "unclassified". Then find **siblings**:
 
-- Run [semgrep.yml](../../scripts/perf-scout/semgrep.yml) over the source (`uvx semgrep --config scripts/perf-scout/semgrep.yml --metrics=off --exclude='*test*' <src>`; it skips Cython, so grep `.pyx` by hand) and grep for the same signature elsewhere (Bend: `Array.shift` in the channel, then the scheduler, then a linear `findIndex`).
+- Run [semgrep.yml](../../scripts/perf-scout/semgrep.yml) over the source (`uvx semgrep --config <kit>/semgrep.yml --metrics=off --exclude='*test*' <src>`; it skips Cython, so grep `.pyx` by hand) and grep for the same signature elsewhere (Bend: `Array.shift` in the channel, then the scheduler, then a linear `findIndex`).
 - The fix changes a helper's contract → inspect every caller.
 - The fix calls a helper the old code did not → read that helper's cost shape before measuring (a non-tail-recursive helper holds one stack frame per element: Bend #2110's `String.length`).
 - Look for an already-optimized twin near the slow code; the repo's own fast version is the safest fix to copy (hdbscan `mst_linkage_core` vs `_vector`).

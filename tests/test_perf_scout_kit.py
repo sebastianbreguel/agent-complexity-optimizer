@@ -83,3 +83,15 @@ def test_child_metrics_cannot_overwrite_kit_columns(tmp_path: Path, reserved: st
 
 def test_docker_wrapper_is_valid_bash() -> None:
     assert subprocess.run(["bash", "-n", str(KIT / "docker_bench.sh")]).returncode == 0
+
+
+def test_summary_names_a_failed_run_before_comparing_digests(tmp_path: Path) -> None:
+    header = "pair,side,wall_s,cpu_s,peak_rss_mib,digest,exit\n"
+    good_rows = [f"{pair},{side},0.1,0.1,10.0,abc,0\n" for pair in range(2, MIN_PAIRS_FOR_SUMMARY + 1) for side in ("base", "branch")]
+    failed_pair = ["1,base,0.1,0.1,10.0,,1\n", "1,branch,0.1,0.1,10.0,abc,0\n"]
+    samples = tmp_path / "samples.csv"
+    samples.write_text(header + "".join(failed_pair + good_rows))
+
+    table = summarize(samples)
+    assert table.returncode != 0
+    assert "exited 1" in table.stderr
