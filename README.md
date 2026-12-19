@@ -7,6 +7,11 @@
 
 **Find performance bottlenecks. Prove they matter. Verify the fix.**
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+  <img alt="283 merged open-source pull requests across 27 projects; best measured speedup 15.9x" src="docs/assets/hero-light.svg">
+</picture>
+
 An open-source performance toolkit for AI coding agents. It is built on the method behind 283 merged pull requests across 27 open-source projects, including XGBoost, clickhouse-connect, UMAP and HDBSCAN ([how that is counted](docs/real-world-optimizations.md#how-the-pr-count-is-measured)).
 
 It finds inefficient algorithms and bottlenecks (O(n^2) loops, N+1 queries, sequential awaits, collections copied on every iteration), ranks the functions most likely to be slow, and helps your agent confirm each lead with profilers and growth benchmarks before touching code.
@@ -83,6 +88,11 @@ The scanner produces (trimmed):
 ## Real-world optimizations
 
 Merged pull requests by the maintainer that use the method this skill teaches. Each number comes from the PR's own benchmark; the [full table](docs/real-world-optimizations.md) gives the machine, input size and second environment for each one.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/speedups-dark.svg">
+  <img alt="Improvement factor per optimization: datamapplot 15.9x, fast_hdbscan 13.0x, clickhouse-connect 2.7x, hdbscan 2.5x less memory, hdbscan 1.9x, Bend 1.6x, Mole 1.2x" src="docs/assets/speedups-light.svg">
+</picture>
 
 | Project | Optimization | Result | PR |
 |---------|--------------|--------|----|

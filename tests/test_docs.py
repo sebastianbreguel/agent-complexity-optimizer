@@ -17,6 +17,7 @@ DOCS = [
 ]
 
 MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+HTML_IMAGE = re.compile(r'(?:src|srcset)="([^"]+)"')
 CODE_BLOCK = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
 REPO_SCRIPT = re.compile(r"(?<![\w/.])((?:skills|scripts|tests|agents)/[\w./-]+\.(?:py|js|md|yaml))")
 HEADING = re.compile(r"^#+\s+(.*)$", re.MULTILINE)
@@ -34,7 +35,8 @@ def anchors_in(path: Path) -> set[str]:
 
 def relative_links(doc: Path) -> list[str]:
     text = CODE_BLOCK.sub("", doc.read_text())
-    return [link for link in MARKDOWN_LINK.findall(text) if not re.match(r"[a-z]+:", link)]
+    links = MARKDOWN_LINK.findall(text) + HTML_IMAGE.findall(text)
+    return [link for link in links if not re.match(r"[a-z]+:", link)]
 
 
 @pytest.mark.parametrize("doc", DOCS, ids=lambda p: str(p.relative_to(ROOT)))
