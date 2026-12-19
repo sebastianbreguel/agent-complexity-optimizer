@@ -41,6 +41,16 @@ CI fails if `agents/` is out of sync.
 
 `pytest tests/test_docs.py` checks that every relative link and every script path in the README and `docs/` points to a file that exists.
 
+## Changing a showcased result
+
+The README charts are SVGs generated from `RESULTS` in [`scripts/render_charts.py`](scripts/render_charts.py). Edit the numbers there and in the tables, then run:
+
+```bash
+python3 scripts/render_charts.py
+```
+
+`pytest tests/test_charts.py` fails if a chart is stale or if the charts and the README table cite different PRs.
+
 ## Adding a benchmark case
 
 The [evaluation dataset](docs/evaluation.md) is planned. Open an issue with the upstream PR before building a case, so we can check its license.
