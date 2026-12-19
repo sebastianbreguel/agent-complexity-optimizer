@@ -8,7 +8,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted((ROOT / "docs").glob("*.md"))]
+PERF_SCOUT_REFERENCES = ROOT / "skills" / "complexity-optimizer" / "references" / "perf-scout"
+DOCS = [
+    ROOT / "README.md",
+    ROOT / "CONTRIBUTING.md",
+    *sorted((ROOT / "docs").glob("*.md")),
+    *sorted(PERF_SCOUT_REFERENCES.glob("*.md")),
+]
 
 MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 CODE_BLOCK = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
@@ -49,4 +55,4 @@ def test_script_paths_in_code_blocks_exist(doc: Path) -> None:
 
 
 def test_docs_are_checked() -> None:
-    assert len(DOCS) >= 5, "docs/ pages should be part of the link check"
+    assert len(DOCS) >= 9, "docs/ and perf-scout reference pages should be part of the link check"

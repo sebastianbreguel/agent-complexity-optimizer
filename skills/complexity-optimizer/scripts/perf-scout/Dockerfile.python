@@ -1,0 +1,6 @@
+# Template: copy it, pin the Python and dependency versions the repo's CI uses.
+# Build context = the directory you pass to docker_bench.sh; base and branch are mounted, not copied.
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends git build-essential && rm -rf /var/lib/apt/lists/*
+# RUN pip install --no-cache-dir numpy==2.5.4 numba==0.68.0 scipy==1.18.1
+WORKDIR /work

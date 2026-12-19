@@ -2,6 +2,15 @@
 
 These are merged pull requests by the maintainer in other open-source projects. They show the method this toolkit teaches: find the hot path, measure a baseline, change one thing, measure again with the same harness, and check that the output did not change.
 
+All of them were found and measured with the skill's perf scout mode, bundled in this repo:
+
+| Piece | What it does |
+|---|---|
+| [workflow.md](../skills/complexity-optimizer/references/perf-scout/workflow.md) | Gate the repo, find the hot path, match the playbook, filter, prove and hand off |
+| [patterns.md](../skills/complexity-optimizer/references/perf-scout/patterns.md) and [general.md](../skills/complexity-optimizer/references/perf-scout/general.md) | Patterns proven in merged PRs, and well-known leads per language |
+| [measure.md](../skills/complexity-optimizer/references/perf-scout/measure.md) | Interleaved pairs, p50/p80/p95, peak RSS, macOS and Linux, same output |
+| [scripts/perf-scout/](../skills/complexity-optimizer/scripts/perf-scout/) | `bench_pairs.py`, `summarize.py`, `docker_bench.sh` and semgrep rules for the playbook |
+
 **These results are not scanner detections.** Nobody has yet checked whether `analyze_complexity.py` flags the code each PR changed. That check is the first step of the [evaluation dataset](evaluation.md).
 
 ## Selected results

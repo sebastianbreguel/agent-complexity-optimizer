@@ -94,7 +94,7 @@ Merged pull requests by the maintainer that use the method this skill teaches. E
 | Bend | `Map.set` updates in one walk of the trie | −34% time, −28% peak RSS (320k updates, Linux VM) | [#2203](https://github.com/bendlang/bend/pull/2203) |
 | Mole | Start each Gatekeeper check as soon as its app is planned | −19.8% time (one Mac, 17 apps) | [#2073](https://github.com/tw93/Mole/pull/2073) |
 
-These results are not claimed as scanner detections: checking which of them the scanner flags is the first step of the [evaluation dataset](docs/evaluation.md).
+All seven were found and measured with the skill's [perf scout mode](skills/complexity-optimizer/references/perf-scout/workflow.md): gate the repo, profile a realistic workload, match the hot path to a [pattern playbook](skills/complexity-optimizer/references/perf-scout/patterns.md), and prove the fix with interleaved base/branch runs ([protocol](skills/complexity-optimizer/references/perf-scout/measure.md)). These results are not claimed as scanner detections: checking which of them the scanner flags is the first step of the [evaluation dataset](docs/evaluation.md).
 
 ## What It Detects
 
@@ -199,6 +199,12 @@ The /orders endpoint is slow. Find out why.
 Review this branch for performance regressions.
 ```
 
+To look for a performance contribution in an open-source repository:
+
+```
+Scout this repo for a performance PR worth sending upstream.
+```
+
 Reports are read-only by default. To apply a fix:
 
 ```
@@ -284,6 +290,7 @@ The [original project](https://github.com/Kappaemme-git/codex-complexity-optimiz
 - **Measurement** — `measure_growth.py` (time and memory exponents with confidence intervals), profiling and benchmarking guides per language
 - **Verdicts** — `verdicts.py` records whether findings were real and reports precision per rule
 - **A labeled rule corpus** — per-rule precision/recall to keep improving the scanner
+- **Perf scout mode** — the workflow, pattern playbook, measurement protocol and benchmark kit behind the [real-world optimizations](docs/real-world-optimizations.md)
 
 ## Evaluation dataset
 
