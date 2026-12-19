@@ -1,0 +1,122 @@
+# Signatures from references/perf-scout/patterns.md as semgrep rules. A hit is a candidate shape, not a
+# hot path: keep only hits that land on a site the profile already flagged.
+# Run: uvx semgrep --config skills/complexity-optimizer/scripts/perf-scout/semgrep.yml --metrics=off <src>
+# Cython (.pyx) is not parsed; grep those files by hand.
+rules:
+  - id: A-pandas-iterrows
+    languages: [python]
+    severity: INFO
+    message: "PATTERNS A: iterrows builds a Series per row; vectorize or loop over numpy arrays."
+    pattern-either:
+      - pattern: $DF.iterrows()
+      - pattern: $DF.itertuples(...)
+
+  - id: C-mask-scan-in-loop
+    languages: [python]
+    severity: INFO
+    message: "PATTERNS C: boolean mask over the whole array on every iteration (O(n) per step); prebuild a lookup or do one grouped reduction."
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              for $I in $IT:
+                ...
+          - pattern-inside: |
+              while $COND:
+                ...
+      - pattern-either:
+          - pattern: $ARR[<... $L == $R ...>]
+          - pattern: np.where(<... $L == $R ...>)
+          - pattern: np.where(<... np.isclose(...) ...>)
+          - pattern: np.where(<... isclose(...) ...>)
+          - pattern: np.intersect1d(...)
+          - pattern: np.isin(...)
+          - pattern: np.in1d(...)
+
+  - id: C-list-pop-front
+    languages: [python]
+    severity: INFO
+    message: "PATTERNS C: list.pop(0) / del list[0] shifts the whole list; use collections.deque or a head index."
+    pattern-either:
+      - pattern: $L.pop(0)
+      - pattern: del $L[0]
+
+  - id: C-js-shift-in-loop
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "PATTERNS C: Array.shift() is O(n) on V8 (Node); use a head index. Bun's shift is O(1): measure each runtime."
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              while (...) { ... }
+          - pattern-inside: |
+              for (...) { ... }
+      - pattern: $A.shift()
+
+  - id: B-numpy-grow-in-loop
+    languages: [python]
+    severity: INFO
+    message: "PATTERNS B: growing an array in a loop copies it every step; preallocate and fill with a cursor, or collect then stack once."
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              for $I in $IT:
+                ...
+          - pattern-inside: |
+              while $COND:
+                ...
+      - pattern-either:
+          - pattern: $A = np.append($A, ...)
+          - pattern: $A = np.vstack([$A, ...])
+          - pattern: $A = np.hstack([$A, ...])
+          - pattern: $A = np.concatenate([$A, ...], ...)
+          - pattern: $A = np.concatenate(($A, ...), ...)
+
+  - id: D-full-sort-for-top-k
+    languages: [python]
+    severity: INFO
+    message: "PATTERNS D: full sort to keep k items; argpartition then sort the k. Test ties at the kth boundary (umap #1273)."
+    patterns:
+      - pattern-either:
+          - pattern: np.argsort(...)[:$K]
+          - pattern: np.argsort(...)[:, :$K]
+          - pattern: $X.argsort(...)[:$K]
+          - pattern: $X.argsort(...)[:, :$K]
+          - pattern: sorted(...)[:$K]
+      # [:-1] drops the tail: still a full sort's worth of output, not a top k.
+      - pattern-not: $S[:-$N]
+      - pattern-not: $S[:, :-$N]
+
+  - id: J-http-without-session-in-loop
+    languages: [python]
+    severity: INFO
+    message: "PATTERNS J: one HTTP connection per call; reuse a requests.Session per batch (create it per call site, not global: fork shares the socket)."
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              for $I in $IT:
+                ...
+          - pattern-inside: |
+              while $COND:
+                ...
+      - pattern-either:
+          - pattern: requests.get(...)
+          - pattern: requests.post(...)
+          - pattern: urllib.request.urlopen(...)
+
+  - id: GENERAL-rust-regex-per-call
+    languages: [rust]
+    severity: INFO
+    message: "GENERAL: Regex::new compiles on every call; compile once with LazyLock."
+    patterns:
+      - pattern: Regex::new(...)
+      - pattern-not-inside: LazyLock::new(...)
+      - pattern-not-inside: Lazy::new(...)
+      - pattern-not-inside: lazy_static! { ... }
+
+  - id: M-lseek-give-back
+    languages: [c]
+    severity: INFO
+    message: "PATTERNS M: read-ahead returns bytes with a backward lseek; a failed seek (pipe, stdin, pseudo-file) loses them. Keep the extra bytes in a per-handle buffer. Review only; prove loss with a repeated-read test."
+    pattern-either:
+      - pattern: lseek($FD, -$N, SEEK_CUR)
+      - pattern: lseek($FD, $A - $B, SEEK_CUR)

@@ -5,9 +5,13 @@
 [![Agents](https://img.shields.io/badge/agents-13+-green)](#supported-agents)
 [![CI](https://github.com/sebastianbreguel/agent-complexity-optimizer/actions/workflows/ci.yml/badge.svg)](https://github.com/sebastianbreguel/agent-complexity-optimizer/actions)
 
-A performance doctor for your codebase. It finds inefficient algorithms and bottlenecks (O(n^2) loops, N+1 queries, sequential awaits, collections copied on every iteration), ranks the functions most likely to be slow, and helps your AI agent confirm each lead with profilers and growth benchmarks before touching code.
+**Find performance bottlenecks. Prove they matter. Verify the fix.**
 
-Works as a skill/plugin for **13 AI coding agents**, or standalone via a dependency-free Python CLI.
+An open-source performance toolkit for AI coding agents. It is built on the method behind 283 merged pull requests across 27 open-source projects, including XGBoost, clickhouse-connect, UMAP and HDBSCAN ([how that is counted](docs/real-world-optimizations.md#how-the-pr-count-is-measured)).
+
+It finds inefficient algorithms and bottlenecks (O(n^2) loops, N+1 queries, sequential awaits, collections copied on every iteration), ranks the functions most likely to be slow, and helps your agent confirm each lead with profilers and growth benchmarks before touching code.
+
+Works as a skill/plugin for **13 AI coding agents**, including OpenAI Codex, Claude Code and Cursor, or standalone via a dependency-free Python CLI.
 
 > Extended from [codex-complexity-optimizer](https://github.com/Kappaemme-git/codex-complexity-optimizer) by [Kappaemme](https://github.com/Kappaemme-git). See [CREDITS.md](CREDITS.md) for full attribution and a breakdown of what this project adds.
 
@@ -75,6 +79,22 @@ The scanner produces (trimmed):
 - score 10.0 · confidence high · loop depth 2
 ...
 ```
+
+## Real-world optimizations
+
+Merged pull requests by the maintainer that use the method this skill teaches. Each number comes from the PR's own benchmark; the [full table](docs/real-world-optimizations.md) gives the machine, input size and second environment for each one.
+
+| Project | Optimization | Result | PR |
+|---------|--------------|--------|----|
+| fast_hdbscan | Group tree rows by parent once, not one scan per cluster | 13× faster `get_plot_data` (300k points) | [#108](https://github.com/TutteInstitute/fast_hdbscan/pull/108) |
+| hdbscan | DBCV without stacking three square matrices | −60% peak memory (3 × 4,000 points, macOS) | [#762](https://github.com/scikit-learn-contrib/hdbscan/pull/762) |
+| clickhouse-connect | Decode `Map` columns in Cython | −63% decode time (200k rows, macOS) | [#1207](https://github.com/ClickHouse/clickhouse-connect/pull/1207) |
+| datamapplot | Cache the compiled medoid kernels | −94% time in a new process with the disk cache written (macOS) | [#233](https://github.com/TutteInstitute/datamapplot/pull/233) |
+| hdbscan | One typed loop for membership vectors | 1.87× faster (20k-40k points) | [#764](https://github.com/scikit-learn-contrib/hdbscan/pull/764) |
+| Bend | `Map.set` updates in one walk of the trie | −34% time, −28% peak RSS (320k updates, Linux VM) | [#2203](https://github.com/bendlang/bend/pull/2203) |
+| Mole | Start each Gatekeeper check as soon as its app is planned | −19.8% time (one Mac, 17 apps) | [#2073](https://github.com/tw93/Mole/pull/2073) |
+
+All seven were found and measured with the skill's [perf scout mode](skills/complexity-optimizer/references/perf-scout/workflow.md): gate the repo, profile a realistic workload, match the hot path to a [pattern playbook](skills/complexity-optimizer/references/perf-scout/patterns.md), and prove the fix with interleaved base/branch runs ([protocol](skills/complexity-optimizer/references/perf-scout/measure.md)). These results are not claimed as scanner detections: checking which of them the scanner flags is the first step of the [evaluation dataset](docs/evaluation.md).
 
 ## What It Detects
 
@@ -179,6 +199,12 @@ The /orders endpoint is slow. Find out why.
 Review this branch for performance regressions.
 ```
 
+To look for a performance contribution in an open-source repository:
+
+```
+Scout this repo for a performance PR worth sending upstream.
+```
+
 Reports are read-only by default. To apply a fix:
 
 ```
@@ -217,6 +243,10 @@ Each rule's weight is a judgment call until real verdicts measure its precision.
 python3 skills/complexity-optimizer/scripts/verdicts.py add ~/.complexity-optimizer/verdicts/shop.jsonl "src/orders.py::load_all::io-or-query-in-loop" confirmed
 python3 skills/complexity-optimizer/scripts/verdicts.py report ~/.complexity-optimizer/verdicts/*.jsonl
 ```
+
+### Use it with Codex
+
+A step-by-step flow from install to a CI guard: [docs/codex.md](docs/codex.md).
 
 ### Use it in CI
 
@@ -260,6 +290,27 @@ The [original project](https://github.com/Kappaemme-git/codex-complexity-optimiz
 - **Measurement** — `measure_growth.py` (time and memory exponents with confidence intervals), profiling and benchmarking guides per language
 - **Verdicts** — `verdicts.py` records whether findings were real and reports precision per rule
 - **A labeled rule corpus** — per-rule precision/recall to keep improving the scanner
+- **Perf scout mode** — the workflow, pattern playbook, measurement protocol and benchmark kit behind the [real-world optimizations](docs/real-world-optimizations.md)
+
+## Evaluation dataset
+
+Planned: turn merged performance PRs into before/after cases, then measure detection rate, precision, fix rate, correctness, speedup, token cost and time to fix, for agents with and without this skill. Nothing is measured yet. Design: [docs/evaluation.md](docs/evaluation.md).
+
+## Roadmap
+
+- [ ] Reproduce 25 real-world performance optimizations as benchmark cases.
+- [ ] Publish a benchmark dataset from merged OSS contributions.
+- [ ] Evaluate coding agents with and without the skill.
+- [ ] Add automated performance regression reviews on GitHub.
+- [ ] Publish benchmark results per release.
+
+## Maintainer
+
+Maintained by [Seba Breguel](https://github.com/sebastianbreguel). The rules and guides come from performance work merged in projects such as XGBoost, UMAP, HDBSCAN, fast_hdbscan, clickhouse-connect, Bend and Mole; see [real-world optimizations](docs/real-world-optimizations.md).
+
+## Contributing
+
+False positives, missed bottlenecks and new rules are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

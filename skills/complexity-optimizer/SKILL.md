@@ -29,6 +29,7 @@ An optimization improves the algorithm or the data structure, and the result rea
 | "CI / build / tests are slow" | Pipeline audit | `references/domains/ci-pipelines.md` |
 | "ETL / data job / notebook is slow" | Pipeline audit | `references/domains/data-pipelines.md`, then scan |
 | "optimize / fix / implement" | Optimize | A report first, then the optimize workflow |
+| "find a perf PR to send upstream / scout this OSS repo" | Perf scout | `references/perf-scout/workflow.md` |
 
 Only edit files when the user asks to implement, fix, optimize, apply, change, or refactor. Analysis and reports never modify project files, and say so (verdicts go to `~/.complexity-optimizer/`, outside the repo).
 
@@ -51,6 +52,10 @@ Only edit files when the user asks to implement, fix, optimize, apply, change, o
 4. **Apply the heuristics the scanner cannot prove.** Open the matching `references/languages/<language>.md` and `references/domains/<domain>.md` and check the hot files for those patterns (ORM lazy loading, missing indexes, re-render churn, dtype and copy costs, blocking I/O on async paths, cross-function N+1 where the loop and the query live in different functions).
 5. **Confirm when the code can run.** Profile a representative workload and cross the profile with the hotspots: a hotspot under ~5% of the total time drops in priority, and a profile hotspot with no finding is a blind spot of the scanner worth listing. Benchmark a suspect at growing sizes with `scripts/measure_growth.py` to show its real growth order (see `references/measuring.md`). A measurement beats any estimate; say which findings are measured and which are estimated.
 6. **Report** with `references/report-template.md`: ranked findings table, evidence per finding, verdicts, and the measurements or checks still needed.
+
+## Perf Scout Mode (upstream contributions)
+
+To find a performance win in someone else's open-source repository and send it upstream, follow `references/perf-scout/workflow.md`: gate the repo (contribution and AI policies, submission route), find the hot path on a realistic workload, match it against `references/perf-scout/patterns.md`, drop what a maintainer would reject, then prove the fix with `references/perf-scout/measure.md` and the interleaved benchmark kit in `scripts/perf-scout/`. Zero findings is a valid result. Never submit upstream without the user's ok.
 
 ## Optimize Workflow (only when asked)
 

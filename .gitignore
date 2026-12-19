@@ -2,7 +2,7 @@ node_modules/
 .DS_Store
 __pycache__/
 .pytest_cache/
-docs/
+docs/plans/
 *scout-report*.md
 hyperframes-demos/
 .agents/
