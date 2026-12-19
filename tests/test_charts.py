@@ -29,13 +29,22 @@ def test_charts_and_readme_table_cite_the_same_prs() -> None:
     assert {r.pr_url for r in render_charts.RESULTS} == readme_table_pr_urls()
 
 
-def test_every_chart_has_a_light_and_dark_version_in_the_readme() -> None:
-    readme = (ROOT / "README.md").read_text()
-    for name in ("hero", "speedups"):
-        assert f"docs/assets/{name}-light.svg" in readme and f"docs/assets/{name}-dark.svg" in readme
+def test_every_chart_is_embedded_in_light_and_dark() -> None:
+    pages = (ROOT / "README.md").read_text() + (ROOT / "docs" / "real-world-optimizations.md").read_text()
+    for name in render_charts.CHARTS:
+        assert f"assets/{name}-light.svg" in pages and f"assets/{name}-dark.svg" in pages, name
 
 
-def test_improvement_factors_match_the_readme_headlines() -> None:
-    factors = {r.pr_url.rsplit("/", 3)[-3]: round(r.improvement_factor, 1) for r in render_charts.RESULTS}
-    assert factors["fast_hdbscan"] == 13.0
-    assert factors["datamapplot"] == 15.9
+def result_for(pr_url: str) -> render_charts.Result:
+    return next(result for result in render_charts.RESULTS if result.pr_url == pr_url)
+
+
+def test_headline_factors() -> None:
+    assert round(result_for("https://github.com/TutteInstitute/fast_hdbscan/pull/108").improvement_factor, 1) == 13.0
+    assert round(result_for("https://github.com/TutteInstitute/datamapplot/pull/233").improvement_factor, 1) == 15.9
+    assert round(result_for("https://github.com/scikit-learn-contrib/hdbscan/pull/764").improvement_factor, 2) == 1.87
+
+
+def test_hero_best_speedup_comes_from_a_time_result() -> None:
+    best = max(render_charts.RESULTS, key=lambda result: result.improvement_factor)
+    assert best.kind == "time"

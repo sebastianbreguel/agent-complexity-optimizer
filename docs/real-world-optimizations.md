@@ -17,7 +17,7 @@ All of them were found and measured with the skill's perf scout mode, bundled in
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/before-after-dark.svg">
-  <img alt="Share of the original cost left after each optimization" src="assets/before-after-light.svg">
+  <img alt="How much each optimization cut its cost: datamapplot -94%, fast_hdbscan -92%, clickhouse-connect -63%, hdbscan -60% memory, hdbscan -47%, Bend -39%, Mole -19%" src="assets/before-after-light.svg">
 </picture>
 
 Every number comes from the PR's own description. Each PR lists its harness, machine and raw numbers; read it before quoting a result.

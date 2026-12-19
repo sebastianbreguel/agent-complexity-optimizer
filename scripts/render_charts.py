@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import sys
 from dataclasses import dataclass
+from typing import Literal
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -29,6 +30,7 @@ class Result:
     project: str
     change: str
     metric: str
+    kind: Literal["time", "memory"]
     before: float
     after: float
     unit: str
@@ -44,52 +46,59 @@ class Result:
 
 
 RESULTS = [
-    Result("datamapplot", "Cache compiled medoid kernels", "time, new process", 2.71, 0.17, "s",
+    Result("datamapplot", "Cache compiled medoid kernels", "time, new process", "time", 2.71, 0.17, "s",
            "https://github.com/TutteInstitute/datamapplot/pull/233"),
-    Result("fast_hdbscan", "Group tree rows by parent once", "time, 300k points", 6.90, 0.53, "s",
+    Result("fast_hdbscan", "Group tree rows by parent once", "time, 300k points", "time", 6.90, 0.53, "s",
            "https://github.com/TutteInstitute/fast_hdbscan/pull/108"),
-    Result("clickhouse-connect", "Decode Map columns in Cython", "decode time, 200k rows", 49.2, 18.3, "ms",
+    Result("clickhouse-connect", "Decode Map columns in Cython", "decode time, 200k rows", "time", 49.2, 18.3, "ms",
            "https://github.com/ClickHouse/clickhouse-connect/pull/1207"),
-    Result("hdbscan", "DBCV without stacking matrices", "peak memory, 3 × 4,000 points", 2329, 922, "MiB",
+    Result("hdbscan", "DBCV without stacking matrices", "peak memory, 3 × 4,000 points", "memory", 2329, 922, "MiB",
            "https://github.com/scikit-learn-contrib/hdbscan/pull/762"),
-    Result("hdbscan", "One typed loop for membership vectors", "time, 20k points", 120, 64, "ms",
+    Result("hdbscan", "One typed loop for membership vectors", "time, 40k points", "time", 243, 130, "ms",
            "https://github.com/scikit-learn-contrib/hdbscan/pull/764"),
-    Result("Bend", "Map.set in one walk of the trie", "time, 320k updates", 1.29, 0.789, "s",
+    Result("Bend", "Map.set in one walk of the trie", "time, 320k updates", "time", 1.29, 0.789, "s",
            "https://github.com/bendlang/bend/pull/2203"),
-    Result("Mole", "Start Gatekeeper checks early", "time, mo slim --dry-run", 18.15, 14.70, "s",
+    Result("Mole", "Start Gatekeeper checks early", "time, mo slim --dry-run", "time", 18.15, 14.70, "s",
            "https://github.com/tw93/Mole/pull/2073"),
 ]
 
 THEMES = {
     "light": {
-        "surface": "#ffffff", "text": "#191919", "muted": "#666666", "grid": "#e6e6e6",
-        "series": "#257de0", "context": "#b4b4b4", "accent_soft": "#cce3fd",
+        "surface": "#ffffff", "border": "#e4e7eb", "text": "#111418", "muted": "#626a73",
+        "track": "#eef1f5", "series": "#257de0",
     },
     "dark": {
-        "surface": "#0d1117", "text": "#efefef", "muted": "#9c9c9c", "grid": "#262c36",
-        "series": "#338ced", "context": "#6e7681", "accent_soft": "#0e3d7e",
+        "surface": "#0d1117", "border": "#262c36", "text": "#f0f3f6", "muted": "#9198a1",
+        "track": "#1b222c", "series": "#338ced",
     },
 }
 
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
 WIDTH = 880
-BAR_HEIGHT = 22
-BAR_RADIUS = 4
-ROW_HEIGHT = 56
+MARGIN = 40
+TRACK_HEIGHT = 10
+ROW_HEIGHT = 58
+HEADER_HEIGHT = 128
+FOOTER_HEIGHT = 56
+LABEL_WIDTH = 230
+VALUE_COLUMN_WIDTH = 150
+TRACK_LEFT = MARGIN + LABEL_WIDTH
+TRACK_WIDTH = WIDTH - TRACK_LEFT - VALUE_COLUMN_WIDTH
+SOURCE_NOTE = "Source: each PR's own benchmark, macOS arm64 medians"
+REPO_NAME = "sebastianbreguel/agent-complexity-optimizer"
 
 
-def text(x: float, y: float, content: str, *, size: int, fill: str, weight: int = 400, anchor: str = "start") -> str:
+def text(x: float, y: float, content: str, *, size: int, fill: str, weight: int = 400, anchor: str = "start",
+         letter_spacing: float = 0) -> str:
+    spacing = f' letter-spacing="{letter_spacing}"' if letter_spacing else ""
     return (f'<text x="{x:.1f}" y="{y:.1f}" font-family="{FONT}" font-size="{size}" font-weight="{weight}" '
-            f'fill="{fill}" text-anchor="{anchor}">{escape(content)}</text>')
+            f'fill="{fill}" text-anchor="{anchor}"{spacing}>{content}</text>')
 
 
-def bar(x: float, y: float, width: float, fill: str) -> str:
-    """A horizontal bar square at the baseline and rounded at its data end."""
-    width = max(width, BAR_RADIUS)
-    r = BAR_RADIUS
-    h = BAR_HEIGHT
-    return (f'<path d="M{x:.1f},{y:.1f} h{width - r:.1f} a{r},{r} 0 0 1 {r},{r} v{h - 2 * r} '
-            f'a{r},{r} 0 0 1 -{r},{r} h-{width - r:.1f} z" fill="{fill}"/>')
+def pill(x: float, y: float, width: float, fill: str) -> str:
+    radius = TRACK_HEIGHT / 2
+    return (f'<rect x="{x:.1f}" y="{y:.1f}" width="{max(width, TRACK_HEIGHT):.1f}" height="{TRACK_HEIGHT}" '
+            f'rx="{radius}" fill="{fill}"/>')
 
 
 def svg(height: int, theme: dict[str, str], title: str, body: list[str]) -> str:
@@ -97,94 +106,111 @@ def svg(height: int, theme: dict[str, str], title: str, body: list[str]) -> str:
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{height}" viewBox="0 0 {WIDTH} {height}" '
         f'role="img" aria-label="{escape(title)}">',
         f"<title>{escape(title)}</title>",
-        f'<rect width="{WIDTH}" height="{height}" rx="12" fill="{theme["surface"]}"/>',
+        f'<rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{height - 1}" rx="16" fill="{theme["surface"]}" '
+        f'stroke="{theme["border"]}"/>',
         *body,
         "</svg>",
         "",
     ])
 
 
+def header(theme: dict[str, str], eyebrow: str, title: str, subtitle: str) -> list[str]:
+    return [
+        text(MARGIN, 46, escape(eyebrow.upper()), size=11, fill=theme["series"], weight=700, letter_spacing=1.4),
+        text(MARGIN, 78, escape(title), size=24, fill=theme["text"], weight=700),
+        text(MARGIN, 102, escape(subtitle), size=14, fill=theme["muted"]),
+    ]
+
+
+def footer(theme: dict[str, str], height: int) -> list[str]:
+    line_y = height - FOOTER_HEIGHT + 12
+    return [
+        f'<line x1="{MARGIN}" y1="{line_y}" x2="{WIDTH - MARGIN}" y2="{line_y}" stroke="{theme["border"]}"/>',
+        text(MARGIN, height - 20, escape(SOURCE_NOTE), size=12, fill=theme["muted"]),
+        text(WIDTH - MARGIN, height - 20, escape(REPO_NAME), size=12, fill=theme["muted"], anchor="end"),
+    ]
+
+
 def format_factor(factor: float) -> str:
     return f"{factor:.1f}×"
 
 
+def emphasized_value(x: float, y: float, number: str, unit: str, theme: dict[str, str], *, size: int,
+                     anchor: str = "start") -> str:
+    return text(x, y, f'{escape(number)}<tspan fill="{theme["series"]}">{escape(unit)}</tspan>', size=size,
+                fill=theme["text"], weight=700, anchor=anchor, letter_spacing=-0.5)
+
+
+def ranked_rows(theme: dict[str, str], rows: list[tuple[Result, float, str, str, str]]) -> list[str]:
+    body = []
+    for index, (result, fill_share, number, unit, caption) in enumerate(rows):
+        y = HEADER_HEIGHT + index * ROW_HEIGHT
+        body.append(text(MARGIN, y + 20, escape(result.project), size=15, fill=theme["text"], weight=600))
+        body.append(text(MARGIN, y + 39, escape(result.metric), size=12, fill=theme["muted"]))
+        body.append(pill(TRACK_LEFT, y + 10, TRACK_WIDTH, theme["track"]))
+        body.append(pill(TRACK_LEFT, y + 10, TRACK_WIDTH * fill_share, theme["series"]))
+        body.append(emphasized_value(WIDTH - MARGIN, y + 24, number, unit, theme, size=26, anchor="end"))
+        body.append(text(WIDTH - MARGIN, y + 42, escape(caption), size=12, fill=theme["muted"], anchor="end"))
+    return body
+
+
+def chart_height(row_count: int) -> int:
+    return HEADER_HEIGHT + ROW_HEIGHT * row_count + FOOTER_HEIGHT
+
+
 def hero_chart(theme: dict[str, str]) -> str:
-    best = max(RESULTS, key=lambda r: r.improvement_factor)
-    height = 200
-    tiles = [
-        (str(MERGED_OSS_PRS), "merged open-source pull requests", 56),
-        (str(OSS_PROJECTS), "projects, from XGBoost to UMAP", 36),
-        (format_factor(best.improvement_factor), "best measured speedup", 36),
+    best = max((result for result in RESULTS if result.kind == "time"), key=lambda result: result.improvement_factor)
+    height = 176
+    stats = [
+        (str(MERGED_OSS_PRS), "", "merged open-source pull requests"),
+        (str(OSS_PROJECTS), "", "projects, from XGBoost to UMAP"),
+        (f"{best.improvement_factor:.1f}", "×", "best measured speedup"),
     ]
-    body = [
-        text(40, 48, "Find bottlenecks. Prove they matter. Verify the fix.", size=20, fill=theme["text"], weight=600),
-    ]
-    tile_width = (WIDTH - 80) / len(tiles)
-    for index, (value, label, size) in enumerate(tiles):
-        x = 40 + index * tile_width
-        body.append(f'<rect x="{x:.1f}" y="76" width="4" height="88" rx="2" fill="{theme["series"]}"/>')
-        body.append(text(x + 20, 136, value, size=size, fill=theme["text"], weight=700))
-        body.append(text(x + 20, 162, label, size=13, fill=theme["muted"]))
+    stat_width = (WIDTH - 2 * MARGIN) / len(stats)
+    body = [text(MARGIN, 46, "AGENT COMPLEXITY OPTIMIZER", size=11, fill=theme["series"], weight=700,
+                 letter_spacing=1.4)]
+    for index, (number, unit, label) in enumerate(stats):
+        x = MARGIN + index * stat_width
+        if index:
+            body.append(f'<line x1="{x - 24:.1f}" y1="76" x2="{x - 24:.1f}" y2="140" stroke="{theme["border"]}"/>')
+        body.append(emphasized_value(x, 116, number, unit, theme, size=48))
+        body.append(text(x, 142, escape(label), size=14, fill=theme["muted"]))
     return svg(height, theme, f"{MERGED_OSS_PRS} merged PRs across {OSS_PROJECTS} projects", body)
 
 
 def speedup_chart(theme: dict[str, str]) -> str:
-    ranked = sorted(RESULTS, key=lambda r: r.improvement_factor, reverse=True)
-    label_width = 300
-    plot_left = 40 + label_width
-    plot_width = WIDTH - plot_left - 140
-    top = 92
-    height = top + ROW_HEIGHT * len(ranked) + 44
+    ranked = sorted(RESULTS, key=lambda result: result.improvement_factor, reverse=True)
     largest = ranked[0].improvement_factor
-    body = [
-        text(40, 44, "How much better each change made its benchmark", size=20, fill=theme["text"], weight=600),
-        text(40, 68, "Before ÷ after on the PR's own benchmark, macOS arm64. Each row names what was measured.",
-             size=13, fill=theme["muted"]),
-        f'<line x1="{plot_left}" y1="{top - 8}" x2="{plot_left}" y2="{top + ROW_HEIGHT * len(ranked) - 12}" '
-        f'stroke="{theme["grid"]}" stroke-width="1"/>',
+    rows = [
+        (result, result.improvement_factor / largest, f"{result.improvement_factor:.1f}", "×",
+         "less memory" if result.kind == "memory" else "faster")
+        for result in ranked
     ]
-    for index, result in enumerate(ranked):
-        y = top + index * ROW_HEIGHT
-        factor = result.improvement_factor
-        width = plot_width * (factor / largest)
-        verb = "less memory" if "memory" in result.metric else "faster"
-        body.append(text(40, y + 10, result.project, size=15, fill=theme["text"], weight=600))
-        body.append(text(40, y + 30, result.metric, size=12, fill=theme["muted"]))
-        body.append(bar(plot_left, y, width, theme["series"]))
-        body.append(text(plot_left + width + 10, y + 16, f"{format_factor(factor)} {verb}", size=15,
-                         fill=theme["text"], weight=700))
-    body.append(text(40, height - 18, "Conditions and links: docs/real-world-optimizations.md", size=12,
-                     fill=theme["muted"]))
+    height = chart_height(len(rows))
+    body = [
+        *header(theme, "Real-world results", "Merged fixes, measured before and after",
+                "Before ÷ after on each project's own benchmark. Bars are scaled to the largest gain."),
+        *ranked_rows(theme, rows),
+        *footer(theme, height),
+    ]
     return svg(height, theme, "Improvement factor per optimization", body)
 
 
 def before_after_chart(theme: dict[str, str]) -> str:
-    ranked = sorted(RESULTS, key=lambda r: r.remaining_share)
-    label_width = 300
-    plot_left = 40 + label_width
-    plot_width = WIDTH - plot_left - 90
-    top = 116
-    row = 64
-    height = top + row * len(ranked) + 40
-    body = [
-        text(40, 44, "What is left of the original cost", size=20, fill=theme["text"], weight=600),
-        text(40, 68, "Gray: before the PR (100%). Blue: after the PR, as a share of before.", size=13,
-             fill=theme["muted"]),
-        f'<rect x="40" y="84" width="12" height="12" rx="2" fill="{theme["context"]}"/>',
-        text(58, 95, "Before", size=12, fill=theme["text"]),
-        f'<rect x="120" y="84" width="12" height="12" rx="2" fill="{theme["series"]}"/>',
-        text(138, 95, "After", size=12, fill=theme["text"]),
+    ranked = sorted(RESULTS, key=lambda result: result.remaining_share)
+    rows = [
+        (result, result.remaining_share, f"−{1 - result.remaining_share:.0%}", "",
+         "memory" if result.kind == "memory" else "time")
+        for result in ranked
     ]
-    for index, result in enumerate(ranked):
-        y = top + index * row
-        share = result.remaining_share
-        body.append(text(40, y + 14, result.project, size=15, fill=theme["text"], weight=600))
-        body.append(text(40, y + 34, result.change, size=12, fill=theme["muted"]))
-        body.append(bar(plot_left, y, plot_width, theme["context"]))
-        body.append(bar(plot_left, y + BAR_HEIGHT + 2, plot_width * share, theme["series"]))
-        body.append(text(plot_left + plot_width + 10, y + BAR_HEIGHT + 18, f"−{1 - share:.0%}", size=15,
-                         fill=theme["text"], weight=700))
-    return svg(height, theme, "Share of the original cost left after each optimization", body)
+    height = chart_height(len(rows))
+    body = [
+        *header(theme, "Before vs after", "How much each change cut its cost",
+                "The track is the cost before the PR. The blue fill is what is left after it."),
+        *ranked_rows(theme, rows),
+        *footer(theme, height),
+    ]
+    return svg(height, theme, "How much each optimization cut its cost", body)
 
 
 CHARTS = {"hero": hero_chart, "speedups": speedup_chart, "before-after": before_after_chart}
