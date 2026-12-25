@@ -91,6 +91,7 @@ def is_parser(path: str) -> bool:
 
 
 def all_parameters(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> list[ast.arg]:
+    """Every parameter with its own name: not `*args` or `**kwargs`."""
     return [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
 
 

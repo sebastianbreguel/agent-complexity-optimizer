@@ -642,14 +642,15 @@ def file_context(lines: list[str], suffix: str) -> FileContext:
 
 
 def without_comments(lines: list[str], suffix: str) -> list[str]:
-    """Every line with its indentation and `code_only` text (strings are `""`); one that is all comment is empty."""
+    """Every line with its indentation and `code_only` text (strings are `""`); a comment or a directive (`#define`, `#[Route]`) is empty."""
     cleaned = []
     closing = ""
     for raw in lines:
         code, closing = code_only(raw.strip(), closing, suffix)
         code = code.strip()
         indentation = raw[: len(raw) - len(raw.lstrip(" \t"))]
-        cleaned.append("" if code.startswith("#") or not code else indentation + code)
+        is_directive = code.startswith("#")
+        cleaned.append("" if is_directive or not code else indentation + code)
     return cleaned
 
 
