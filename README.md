@@ -134,8 +134,6 @@ Precision work so leads stay trustworthy on real repos:
 - **JavaScript/TypeScript, Java, Kotlin, C#, Go, Ruby, Rust** use line heuristics (low confidence) with the same ideas: strings and comments are blanked out, `Set`/`Map`/`HashSet` declarations are tracked, `repo.find({ where })` is a query and not a loop, and multi-line method chains and signatures are followed. Other listed extensions (PHP, Swift, Scala, Dart, Elixir, ...) get the generic patterns only.
 - **Noise is filtered before ranking:** files ignored by `.gitignore`, tests (opt in with `--include-tests`), and generated or minified files are skipped; migrations, seeds and scripts are ranked lower. Lines can be silenced with `complexity: ignore (reason)`.
 
-On a 1.5M-line TypeScript backend this cut the findings from 14,498 to about 4,100, with real services instead of migrations at the top, in about 8-10 s.
-
 ## Install
 
 ### Claude Code (marketplace)
