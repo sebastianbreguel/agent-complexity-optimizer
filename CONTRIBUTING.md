@@ -17,6 +17,7 @@ Run the same checks as CI:
 ```bash
 pytest tests/
 python3 scripts/evaluate_rules.py
+python3 scripts/render_rules.py --check
 python3 scripts/sync_agents.py --check
 node scripts/install.js --dry-run
 ```
@@ -26,6 +27,9 @@ node scripts/install.js --dry-run
 1. Add a small file to `tests/cases/<language>/` that reproduces it.
 2. Mark the line with `expect: <rule>` (must be reported), `todo: <rule>` (known miss) or `todo-fp: <rule>` (known false positive).
 3. Run `python3 scripts/evaluate_rules.py` and fix the rule until the case passes.
+4. Run `python3 scripts/render_rules.py` to update [docs/rules.md](docs/rules.md).
+
+A new rule also needs its entry in `complexity_scanner/rules.py`: message, fix, before/after example and what to check first. Compare `python3 scripts/evaluate_prs.py --list benchmarks/prs-own.json --list benchmarks/prs-dev.json` before and after. Run `benchmarks/prs-heldout.json` once, when the rule is finished: tuning on it spoils the estimate.
 
 ## Changing the skill
 
@@ -53,4 +57,4 @@ python3 scripts/render_charts.py
 
 ## Adding a benchmark case
 
-The [evaluation dataset](docs/evaluation.md) is planned. Open an issue with the upstream PR before building a case, so we can check its license.
+The [agent comparison](docs/evaluation.md#agents-with-and-without-the-skill) is planned. Open an issue with the upstream PR before building a case, so we can check its license.

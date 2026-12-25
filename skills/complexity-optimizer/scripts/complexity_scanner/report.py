@@ -28,6 +28,14 @@ def render_json(report: Report) -> str:
     return json.dumps(asdict(report), indent=2)
 
 
+def render_lines(report: Report) -> str:
+    """`path:line: severity rule message`, the format editors and terminals turn into links."""
+    lines = [f"{f.path}:{f.line}: {f.severity} {f.kind} {f.message}" for f in report.findings]
+    hidden = report.total_findings - len(report.findings)
+    more = f" ({hidden} not shown; raise --max-findings)" if hidden else ""
+    return "\n".join([*lines, f"{report.total_findings} findings in {report.scanned_files} files{more}"])
+
+
 def summary_lines(report: Report) -> list[str]:
     shown = len(report.findings)
     order = "new first, then by score" if report.baseline else "by score"

@@ -180,8 +180,27 @@ class TestOutput:
         assert len(report["hotspots"]) > 1
 
 
+class TestLinterOutput:
+    def test_lines_format_is_clickable(self):
+        lines = run_scanner(FIXTURES, "--format", "lines").stdout.splitlines()
+        assert any(line.startswith("n_plus_one.py:") and ": high io-or-query-in-loop " in line for line in lines)
+
+    def test_rules_and_explain_need_no_repo(self, tmp_path: Path):
+        missing = tmp_path / "missing"
+        assert "mask-scan-in-loop" in run_scanner(missing, "--rules").stdout
+        explained = run_scanner(missing, "--explain", "mask-scan-in-loop").stdout
+        assert "TutteInstitute/fast_hdbscan#108" in explained
+
+    def test_warnings_of_the_scanned_code_are_not_printed(self, tmp_path: Path):
+        (tmp_path / "old_regex.py").write_text('PATTERN = "\\s+"\n')
+        assert run_scanner(tmp_path).stderr == ""
+
+
 class TestCiFlags:
     def test_fail_on_high(self, repo: Path):
+        assert run_scanner(repo, "--fail-on", "high", check=False).returncode == 0  # nested-loop is medium
+        assert run_scanner(repo, "--fail-on", "medium", check=False).returncode == 1
+        (repo / "old.py").write_text("def f(ids, db):\n    for i in ids:\n        db.query(i)\n")
         assert run_scanner(repo, "--fail-on", "high", check=False).returncode == 1
         (repo / "old.py").write_text("def f(a):\n    return sum(a)\n")
         assert run_scanner(repo, "--fail-on", "high", check=False).returncode == 0

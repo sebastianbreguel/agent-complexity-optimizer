@@ -14,7 +14,7 @@ from .render_path import RENDER_SUFFIXES, RENDER_TRANSFORM_RE, render_path_lines
 
 STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`')
 TEMPLATE_STRING_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go"}
-HASH_COMMENT_SUFFIXES = {".py", ".rb", ".r", ".R", ".jl", ".ex", ".exs"}
+HASH_COMMENT_SUFFIXES = {".py", ".pyx", ".pxi", ".rb", ".r", ".R", ".jl", ".ex", ".exs"}
 COMMENT_PREFIXES = ("//", "#", "*", "/*")
 # Lines starting with these continue a multi-line signature or call instead of closing scopes.
 CONTINUATION_PREFIXES = (")", "]", "})", "}]", "}:")
@@ -40,6 +40,8 @@ FOR_EACH_RE = re.compile(
 )
 GO_RANGE_RE = re.compile(r"\bfor\s+([\w\s,]+?)\s*:?=\s*range\s+&?([A-Za-z_]\w*)")
 C_STYLE_FOR_RE = re.compile(r"\bfor\s*\(\s*(?:let|var|int|long|auto|size_t|unsigned)?\s*([A-Za-z_$][\w$]*)\s*=")
+# `for (let side = 0; side < 2; side++)`: a fixed number of rounds.
+FIXED_ROUNDS_RE = re.compile(r"\bfor\b[^;]*;\s*\w+\s*<=?\s*\d\s*;")
 JAVA_FOREACH_RE = re.compile(r"\bfor\s*\(\s*(?:final\s+)?[\w<>\[\],.?\s]+?\s+([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)")
 CHAIN_ROOT_RE = re.compile(r"([A-Za-z_$][\w$]*)(?:\s*\??\.\s*[\w$]+|\[[^\]]*\]|\(\s*\))*\s*\??\s*$")
 # The root is found with an end-anchored search, which retries from every column; a bounded tail
@@ -53,12 +55,18 @@ EXITS_LOOP_RE = re.compile(r"(?:^|[\s;{)])(?:return|throw)\s")
 # while loops are usually pagination or queue consumers: one call per page/message is the design.
 PER_ITEM_LOOP_KEYWORDS = {"for", "foreach", ""}
 
+# Callback methods that answer a question about the collection: inside another loop they are a repeated search.
+SEARCH_METHODS = {"filter", "some", "every", "any", "all", "none", "count", "select", "reject", "Where", "Any", "All", "any?", "all?"}
+# `.sort(...)[0]`, `.sort(...).slice(0, k)`, `.sort_by { }.first`: everything is sorted to keep a few elements.
+FULL_SORT_RE = re.compile(r"\.(?:sort|toSorted|sorted|sortBy|sortedBy|sort_by|sortWith|sortedWith|sortedByDescending)\b(?=\s*[({])")
+KEEPS_TOP_K_RE = re.compile(r"\s*(?:\[0\]|\.at\(\s*(?:0|-1)\s*\)|\.slice\(\s*0\s*,(?!\s*-)|\.(?:first|last|firstOrNull|take|head|headOption)\b)")
+
 # -- patterns inside loops -----------------------------------------------------
 
 # `.find(` also opens a callback loop; ranking keeps the stronger finding per line. A string or
 # `{ where }` argument means substring search or an ORM query, not a linear scan of an array.
 MEMBERSHIP_RE = re.compile(
-    r'\.(?:includes|indexOf|lastIndexOf|find|findIndex|findLast|contains|Contains|include\?)\s*\((?!\s*(?:""|\{))|\bin_array\s*\('
+    r'(?<!")\.(?:includes|indexOf|lastIndexOf|find|findIndex|findLast|contains|Contains|include\?)\s*\((?!\s*(?:""|\{))|\bin_array\s*\('
 )
 # Declarations that tell a name's collection type; the latest one seen wins, so `banned: Set<..>`
 # in one method doesn't hide `banned: List<..>` in the next. contains/has on sets and maps is O(1).
@@ -157,6 +165,7 @@ class TextLoop:
     keeps_open: bool = True  # False when a callback closes on its own line
     start: int = 0  # column of the callback method, so a line's own `.find(` isn't "inside" itself
     per_item: bool = True  # runs once per data element: not a while/pagination, batch, retry or constant loop
+    body: tuple[int, int] = (0, 0)  # columns of the part of the opening line that runs once per element
 
 
 def code_only(line: str, in_template: bool, suffix: str) -> tuple[str, bool]:
@@ -175,6 +184,34 @@ def code_only(line: str, in_template: bool, suffix: str) -> tuple[str, bool]:
     if comment != -1:
         line = line[:comment]
     return line, in_template
+
+
+def closing_bracket(code: str, opening: int) -> int:
+    """Column of the bracket that closes `code[opening]`; the end of the line when it closes further down."""
+    depth = 0
+    for column in range(opening, len(code)):
+        depth += (code[column] in "([{") - (code[column] in ")]}")
+        if depth == 0:
+            return column
+    return len(code)
+
+
+def keyword_body(code: str) -> tuple[int, int]:
+    """Columns of a loop body written on the header's line: `for (const id of ids) { await load(id); }`."""
+    header = re.match(r"(?:\}\s*)?\w+\s*(?:await\s*)?\(", code)
+    start = closing_bracket(code, header.end() - 1) + 1 if header else code.find("{")
+    if start <= 0 or start >= len(code):
+        return len(code), len(code)
+    brace = re.compile(r"\s*\{").match(code, start)
+    return start, closing_bracket(code, brace.end() - 1) if brace else len(code)
+
+
+def keeps_top_k(code: str) -> bool:
+    for sort in FULL_SORT_RE.finditer(code):
+        opening = re.compile(r"\s*[({]").match(code, sort.end())
+        if opening and KEEPS_TOP_K_RE.match(code, closing_bracket(code, opening.end() - 1) + 1):
+            return True
+    return False
 
 
 def chain_root(prefix: str) -> str:
@@ -217,7 +254,10 @@ def parse_loop(code: str, indent: int, open_targets: set[str], chain_head: str) 
             counter = C_STYLE_FOR_RE.search(code)
             targets, root = ({counter.group(1)} if counter else set()), ""
             described_by = set(IDENT_RE.findall(code))  # `while (tries < 3)`, `for (let attempt = 0; ...)`
-        return make_loop(indent, loop_keyword, targets, root, open_targets, described_by)
+        loop = make_loop(indent, loop_keyword, targets, root, open_targets, described_by, body=keyword_body(code))
+        if FIXED_ROUNDS_RE.search(code):
+            loop.counts = loop.per_item = False
+        return loop
 
     call = CALL_LOOP_RE.search(code) or BLOCK_LOOP_RE.search(code)
     if not call or (call.re is CALL_LOOP_RE and NON_CALLBACK_ARG_RE.match(code, call.end())):
@@ -230,7 +270,33 @@ def parse_loop(code: str, indent: int, open_targets: set[str], chain_head: str) 
     keeps_open = rest.count("(") > rest.count(")") or code.rstrip().endswith(("{", "=>", "->", "do", "|"))
     prefix = code[: call.start()]
     root = chain_root(prefix) if prefix.strip() else chain_root(chain_head)
-    return make_loop(indent, "", targets, root, open_targets, set(), accumulator=accumulator, keeps_open=keeps_open, start=call.start())
+    return make_loop(
+        indent, "", targets, root, open_targets, set(), accumulator=accumulator, keeps_open=keeps_open, start=call.start(), body=callback_body(code, call)
+    )
+
+
+def callback_body(code: str, call: re.Match) -> tuple[int, int]:
+    """Columns inside one callback. The match ends on its `(` or `{`; a `do` block runs to the end of the line."""
+    opening = call.end() - 1
+    return call.end(), closing_bracket(code, opening) if code[opening] in "({" else len(code)
+
+
+def callback_bodies(code: str) -> list[tuple[int, int]]:
+    """Columns inside every callback on the line: `rows.filter(isActive).map(r => ids.includes(r.id))` has two."""
+    return [callback_body(code, call) for pattern in (CALL_LOOP_RE, BLOCK_LOOP_RE) for call in pattern.finditer(code)]
+
+
+def nested_callback(code: str, outer: TextLoop, open_targets: set[str]) -> str:
+    """The rule for a second loop inside the callback on the same line: `users.filter(u => orders.some(o => ...))`."""
+    start, end = outer.body
+    for pattern in (CALL_LOOP_RE, BLOCK_LOOP_RE):
+        for call in pattern.finditer(code, start, end):
+            if pattern is CALL_LOOP_RE and NON_CALLBACK_ARG_RE.match(code, call.end()):
+                continue
+            root = chain_root(code[start : call.start()])
+            if root and root not in open_targets | outer.targets and not is_constant_name(root):
+                return "repeated-scan" if next(filter(None, call.groups()), "") in SEARCH_METHODS else "nested-loop"
+    return ""
 
 
 def loop_depth(loops: list[TextLoop]) -> int:
@@ -305,9 +371,12 @@ def line_findings(
     """(kind, loop depth) pairs for one line of code that runs inside at least one loop."""
 
     def loops_at(position: int) -> list[TextLoop]:
-        # Code after a callback opened on this line runs inside it: `users.filter(u => ids.includes(u.id))`.
+        # Only what is inside a callback repeats: `.sort()` in `rows.filter(isActive).sort()` runs once.
         # A keyword loop's header (its iterable) is evaluated once, outside the loop.
-        if new_loop and not new_loop.keyword and position > new_loop.start:
+        if not new_loop:
+            return enclosing
+        bodies = [new_loop.body] if new_loop.keyword else callback_bodies(code)
+        if any(start <= position < end for start, end in bodies):
             return enclosing + [new_loop]
         return enclosing
 
@@ -320,6 +389,10 @@ def line_findings(
         receiver = chain_root(code[: membership.start()])
         if loop_depth(loops) and receiver not in loop_targets(loops) and is_linear_receiver(receiver, hashed):
             found.append(("membership-in-loop", loop_depth(loops)))
+    if new_loop and new_loop.counts and not found:
+        nested = nested_callback(code, new_loop, loop_targets(enclosing))
+        if nested:
+            found.append((nested, loop_depth(enclosing) + 1))
     sort = SORT_RE.search(code)
     if sort and loop_depth(loops_at(sort.start())) and chain_root(code[: sort.start()]) not in loop_targets(loops_at(sort.start())):
         found.append(("sort-in-loop", loop_depth(loops_at(sort.start()))))
@@ -327,8 +400,10 @@ def line_findings(
     single_shot = is_single_shot(code, enclosing)
     if query and is_io_call(code, query) and is_per_item(loops_at(query.start())) and not single_shot:
         found.append(("io-or-query-in-loop", loop_depth(loops_at(query.start()))))
-    if loop_depth(enclosing) and is_per_item(enclosing) and not single_shot and is_sequential_await(code, enclosing, function):
-        found.append(("await-in-loop", loop_depth(enclosing)))
+    awaited = AWAIT_RE.search(FOR_AWAIT_RE.sub(lambda m: " " * len(m.group()), code))
+    waiting = loops_at(awaited.start()) if awaited and not (new_loop and not new_loop.keyword) else enclosing
+    if loop_depth(waiting) and is_per_item(waiting) and not single_shot and is_sequential_await(code, waiting, function):
+        found.append(("await-in-loop", loop_depth(waiting)))
     for kind, pattern in PER_ITERATION_PATTERNS:
         match = pattern.search(code)
         if match and loop_depth(loops_at(match.start())):
@@ -401,6 +476,8 @@ def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
             new_loop.counts = False
         chain_looped = chain_looped or new_loop is not None
         found = line_findings(stripped, loops, new_loop, context, hashed, function) if loops or new_loop else []
+        if keeps_top_k(stripped):
+            found.append(("full-sort-for-top-k", loop_depth(loops) + 1))
         if idx in context.render_lines and RENDER_TRANSFORM_RE.search(stripped):
             found.append(("render-derived-work", 1))
         findings += [Finding(path, idx, function, kind, max(1, depth), "low") for kind, depth in found]  # complexity: ignore (per line)

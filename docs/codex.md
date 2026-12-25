@@ -44,7 +44,7 @@ Codex changes one thing, runs the tests, and reruns the same benchmark on both v
 
 ## 5. Keep it from coming back
 
-Save the current findings once, then fail CI only on new ones:
+Save the current findings once, then fail CI only on new high-severity ones (`--fail-on medium` adds the medium rules, such as nested loops):
 
 ```bash
 python3 skills/complexity-optimizer/scripts/analyze_complexity.py . --write-baseline complexity-baseline.json

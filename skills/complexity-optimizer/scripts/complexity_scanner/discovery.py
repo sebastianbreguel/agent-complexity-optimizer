@@ -38,6 +38,10 @@ DEFAULT_EXCLUDES = {
 
 SOURCE_EXTENSIONS = {
     ".py",
+    ".pyx",
+    ".pxi",
+    ".sh",
+    ".bash",
     ".js",
     ".jsx",
     ".ts",

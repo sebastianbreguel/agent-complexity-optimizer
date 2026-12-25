@@ -28,6 +28,9 @@ jobs:
       - name: Rule precision/recall on labeled cases
         run: python scripts/evaluate_rules.py
 
+      - name: Rule docs drift check
+        run: python scripts/render_rules.py --check
+
       - name: Run scanner on fixtures (smoke test)
         run: |
           python skills/complexity-optimizer/scripts/analyze_complexity.py tests/fixtures --format json
@@ -46,6 +49,8 @@ jobs:
         run: |
           mkdir -p ~/.codex ~/.cursor ~/.gemini ~/.continue ~/.config/github-copilot
           node scripts/install.js --dry-run
+          node scripts/install.js lint tests/fixtures
+          node scripts/install.js lint tests/fixtures --format=json | python3 -m json.tool > /dev/null
 
       - name: Agent config drift check
         run: python3 scripts/sync_agents.py --check

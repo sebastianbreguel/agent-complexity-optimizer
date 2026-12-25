@@ -1,10 +1,50 @@
-# Evaluation dataset
+# Evaluation
 
-**Status: planned. No case, result or agent comparison below has been measured yet.**
+Does the linter flag the code that real performance PRs fixed? Measured on 300 merged PRs. Does the skill make an agent fix it better? Not measured yet.
 
-The goal is to turn merged performance PRs into test cases for coding agents. Each case is the code before the fix, the code after it, and a benchmark that checks both give the same output. With that, we can ask two questions with numbers instead of opinions: does the scanner find the bottleneck, and does an agent with this skill fix it better than one without?
+## Linter against merged PRs
 
-## Layout of one case
+`scripts/evaluate_prs.py` scans the changed source files of each PR at its merge base and at its head.
+
+- **Flagged:** a finding sits on a line the PR changed, or next to one.
+- **Explained:** that finding is also gone after the PR, from its function and from the file's total for that rule. This is the stronger signal, but it is an upper bound: it does not prove the finding names the PR's exact cause.
+- **Findings per 1,000 lines:** the reading cost of those hits.
+
+| PRs | Version | Flagged | Explained | Findings / 1,000 lines |
+|---|---|---|---|---|
+| Maintainer's own (110) | `addda39` | 25 (23%) | 14 (13%) | 7.9 |
+| Maintainer's own (110) | now | 52 (47%) | 37 (34%) | 8.0 |
+| Other authors, held out (97) | `addda39` | 12 (12%) | 5 (5%) | 3.6 |
+| Other authors, held out (97) | now | 13 (13%) | 8 (8%) | 3.4 |
+
+`addda39` is the last commit before the new rules.
+
+How to read it:
+
+- **The older version read fewer files.** It skipped `.pyx` and `.sh`, so its findings per 1,000 lines come from less code.
+- **The first two rows are optimistic.** The new rules were written from those same PRs. The held-out rows are the honest estimate: those PRs were never read while writing rules, and a change of 3 in 97 is small enough to be partly luck.
+- **Most performance PRs match no pattern.** On a third list, 93 PRs by other authors that we did read (`benchmarks/prs-dev.json`), explained stayed at 5. Those PRs add a cache, load something lazily, skip work in a special case or tune one library call. No rule over source code sees that, which is why the skill profiles after linting instead of trusting the list.
+- **The sample is not random.** PRs were picked by title (`perf`, "speed up", "faster") from popular repositories, and a finding on a changed line can be a coincidence.
+
+Reproduce it (needs `gh` for the first download, then runs offline in seconds):
+
+```bash
+python3 scripts/evaluate_prs.py                                          # the three lists in benchmarks/
+python3 scripts/evaluate_prs.py --list benchmarks/prs-heldout.json --details
+python3 scripts/evaluate_prs.py --scanner OTHER/analyze_complexity.py    # compare another version
+```
+
+Keep `prs-heldout.json` out of rule work: once a rule is tuned on it, the estimate is gone.
+
+## Linter against labeled cases
+
+[`tests/cases/`](../tests/cases/) holds small files where each line says which finding it must produce. `python3 scripts/evaluate_rules.py` reports precision and recall per rule. Every `expect` line must pass (`todo` and `todo-fp` lines lower the score on purpose), so it proves that nothing regressed, not that the linter is right on real code.
+
+## Agents with and without the skill
+
+**Planned, nothing measured.** Each case is the code before a PR, the code after it, and a benchmark that checks both give the same output.
+
+### Layout of one case
 
 ```text
 benchmarks/
@@ -20,7 +60,7 @@ benchmarks/
 
 A case reuses upstream code only when its license allows it, and `metadata.json` records that license.
 
-## Metrics
+### Metrics
 
 | Metric | Question it answers | How it is computed |
 |---|---|---|
@@ -32,9 +72,7 @@ A case reuses upstream code only when its license allows it, and `metadata.json`
 | Token cost | How much does the fix cost? | Input + output tokens the agent used |
 | Time to fix | How long does it take? | Wall time from prompt to final patch |
 
-## Agent comparison
-
-Not measured yet.
+### Result table
 
 | Agent | Detection | Correctness | Speedup | Cost |
 |---|---|---|---|---|
@@ -44,7 +82,3 @@ Not measured yet.
 | Claude Code + skill | — | — | — | — |
 
 Each agent gets the same prompt, the same repository at the PR's base commit, and the same time limit. Only the skill changes.
-
-## What exists today
-
-The scanner already has a labeled rule corpus in [`tests/cases/`](../tests/cases/): small files where each line says which finding it must produce. `python3 scripts/evaluate_rules.py` reports precision and recall per rule. The dataset above adds real code from real PRs on top of those synthetic cases.
