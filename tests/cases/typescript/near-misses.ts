@@ -155,3 +155,42 @@ export async function rounds(url: string, orders: Order[], tries: number, queue:
     }
   }
 }
+
+export function height(node: TreeNode, level: number): number {
+  return Math.max(height(node.left, level + 1), height(node.right, level + 1));
+}
+
+export function renderTree(node: TreeNode, indent: number): string {
+  const { left, right } = node;
+  return renderTree(left, indent + 2) + node.label + renderTree(right, indent + 2);
+}
+
+export function receipts(orders: Order[]) {
+  for (const order of orders) {
+    const formatter = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: order.currency,
+    });
+    print(formatter.format(order.total));
+    print(order.total.toLocaleString('en-US', {
+      currency: order.currency,
+    }));
+    const fixed = new Intl.NumberFormat('en-US', { // expect: construct-in-loop
+      style: 'percent',
+    });
+    print(fixed.format(order.discount));
+  }
+}
+
+export function groupPeaks(groups: Group[]) {
+  return groups.map(({
+    values,
+  }) => {
+    return Math.max(...values);
+  });
+}
+
+export function itemsOnOneLine(orders: Order[]) {
+  for (const order of orders) order.items.forEach((item) => print(item));
+  for (const order of orders) { order.items.forEach((item) => print(item)); }
+}

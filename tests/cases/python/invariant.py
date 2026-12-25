@@ -98,3 +98,41 @@ class Tracker:
     def report(self, rows):
         for row in rows:
             print(row.value / max(self.values))  # expect: invariant-work-in-loop
+
+
+def charge(accounts, fee, floor):
+    for account in accounts:
+        account.balance -= fee
+        if sum(a.balance for a in accounts) < floor:  # expect: nested-loop
+            break
+
+
+def rank(users):
+    for user in users:
+        user.rank = user.score / max(u.score for u in users)  # expect: invariant-work-in-loop
+
+
+def poll(path):
+    while True:
+        frame = pd.read_csv(path)
+        print(frame)
+        time.sleep(5)
+
+
+def fresh_copies(blob, names):
+    for name in names:
+        config = pickle.loads(blob)
+        config.name = name
+        yield config
+
+
+def through_closure(xs, limit):
+    best = [0]
+
+    def keep(x):
+        best.append(x)
+
+    for x in xs:
+        keep(x)
+        if max(best) > limit:
+            break

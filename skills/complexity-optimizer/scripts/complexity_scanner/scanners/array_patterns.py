@@ -17,7 +17,6 @@ SCALAR_SYNC_METHODS = {"item", "cpu"}
 STACKED_AXES = {"vstack": {"0"}, "column_stack": {"1", "-1"}, "dstack": {"2", "-1"}}
 STACK_REDUCERS = {"max", "min", "sum"}
 JIT_NAMES = {"njit", "jit"}
-MEMOIZERS = {"cache", "lru_cache", "cached_property"}
 
 
 def names_in(node: ast.AST | None) -> set[str]:
@@ -37,9 +36,14 @@ def called_name(node: ast.AST) -> str:
     return call_name(node.func if isinstance(node, ast.Call) else node)
 
 
+def is_array_call(node: ast.AST) -> bool:
+    """`np.zeros(n)`, `np.sort(xs)`."""
+    func = node.func if isinstance(node, ast.Call) else None
+    return isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in ARRAY_MODULES
+
+
 def is_array_module_call(node: ast.Call, names: set[str]) -> bool:
-    func = node.func
-    return isinstance(func, ast.Attribute) and func.attr in names and isinstance(func.value, ast.Name) and func.value.id in ARRAY_MODULES
+    return call_name(node.func) in names and is_array_call(node)
 
 
 def mask_comparisons(node: ast.AST) -> Iterator[ast.Compare]:

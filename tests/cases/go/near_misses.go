@@ -21,3 +21,22 @@ func closeOnce(path string) error {
 	}
 	return nil
 }
+
+func rounds(rows []Row) {
+	for _, row := range rows {
+		for side := range 3 {
+			use(row, side)
+		}
+	}
+}
+
+func skipCells(rows []Row, others []Row) {
+	for _, row := range rows {
+		for range row.Cells {
+			next()
+		}
+		for range others { // expect: nested-loop
+			next()
+		}
+	}
+}

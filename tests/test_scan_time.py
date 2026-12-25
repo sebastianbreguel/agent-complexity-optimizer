@@ -6,12 +6,13 @@ import pytest
 
 from complexity_scanner.scanners import scan_source
 
-LINES = 400
+COPIES = 400
 GROWTH = 4  # linear code takes about 4 times longer on a file 4 times longer; quadratic code, up to 16
+NOISE_MARGIN = 1.5
 
 
-def scan_seconds(suffix: str, header: str, line: str, lines: int) -> float:
-    text = header + "".join(line.replace("#", str(number)) for number in range(lines))
+def scan_seconds(*, suffix: str, header: str, template: str, copies: int) -> float:
+    text = header + "".join(template.replace("#", str(number)) for number in range(copies))
     timings = []
     for _ in range(3):
         started = time.process_time()
@@ -21,14 +22,18 @@ def scan_seconds(suffix: str, header: str, line: str, lines: int) -> float:
 
 
 @pytest.mark.parametrize(
-    ("suffix", "header", "line"),
+    ("suffix", "header", "template"),
     [
         pytest.param(".ts", "for (const row of rows) {\n", "  const share# = row.v / Math.max(...xs);\n", id="typescript-loop"),
         pytest.param(".ts", "function f(n) {\n", "  const x# = f(n - 1) + f(n - 2);\n", id="typescript-recursion"),
+        pytest.param(".js", "", "a.filter(b);", id="javascript-one-line"),
         pytest.param(".rb", "rows.each do |row|\n", "  share# = row.v / xs.max\n", id="ruby-loop"),
         pytest.param(".py", "for row in rows:\n", "    share# = row.v / max(xs)\n    total# = sum(xs)\n", id="python-loop"),
+        pytest.param(".py", "for row in rows:\n", "    row.v# = row.w / max(r.w for r in rows)\n", id="python-element-fields"),
+        pytest.param(".py", "out = np.zeros(n)\nfor i in range(n):\n", "    out[i] = v[i] * #\n", id="python-array-loop"),
     ],
 )
-def test_a_long_body_scans_in_linear_time(suffix: str, header: str, line: str) -> None:
-    ratio = scan_seconds(suffix, header, line, LINES * GROWTH) / scan_seconds(suffix, header, line, LINES)
-    assert ratio < GROWTH * 1.5
+def test_scan_time_is_linear(suffix: str, header: str, template: str) -> None:
+    short = scan_seconds(suffix=suffix, header=header, template=template, copies=COPIES)
+    long = scan_seconds(suffix=suffix, header=header, template=template, copies=COPIES * GROWTH)
+    assert long / short < GROWTH * NOISE_MARGIN

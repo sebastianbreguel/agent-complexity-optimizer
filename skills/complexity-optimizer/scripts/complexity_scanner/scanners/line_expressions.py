@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+from .naming import BOUNDED_ITERATION_LIMIT
+
 IDENT_RE = re.compile(r"[A-Za-z_$][\w$]*")
 WORD_RE = re.compile(r"[A-Za-z_]\w*")
 OPENING, CLOSING = "([{", ")]}"
@@ -14,7 +16,7 @@ LOOP_VARIABLE = r"[\w$\[\]{}(),\s:&*<>?.]+?"
 FOREACH_RES = [
     # `for (const x of xs)`, `for x in xs`, `foreach (var x in xs)`, `for _, x in ipairs(xs) do`
     re.compile(rf"\bfor(?:each)?\s*(?:await\s*)?\(?\s*(?P<targets>{LOOP_VARIABLE})\)?\s+(?:of|in)\s+(?P<iterable>.*)"),
-    re.compile(r"\bfor\s+(?P<targets>[\w\s,]+?)\s*:?=\s*range\s+(?P<iterable>.*)"),  # Go
+    re.compile(r"\bfor\s+(?P<targets>[\w\s,]*?)\s*(?::?=\s*)?\brange\s+(?P<iterable>.*)"),  # Go
     re.compile(r"\bforeach\s*\(\s*(?P<iterable>.+?)\s+as\s+(?P<targets>[^)]+)\)"),  # PHP
     re.compile(r"\bfor\s*[({]?\s*(?P<targets>[\w\s(),]+?)\s*<-\s*(?P<iterable>.*)"),  # Scala, Elixir
     re.compile(r"\bfor\s*\(\s*(?P<targets>[^;=]*?)\s*(?<!:):(?!:)\s*(?P<iterable>.*)"),  # Java, C++
@@ -23,9 +25,11 @@ COUNTED_LOOP_RE = re.compile(r"\bfor\s*\(?[^;=]*?([A-Za-z_$][\w$]*)\s*:?=[^;]*;(
 # `new[] { a, b }` (C#, Java), `[]string{"a", "b"}` (Go).
 ARRAY_LITERAL_RE = re.compile(r"(?:\bnew\s*\w*\s*\[\]|\[\][\w.*]+)\s*\{[^{}]*\}")
 LIST_FACTORY_RE = re.compile(r"(?:listOf|setOf|arrayOf|List\.of|Set\.of|Arrays\.asList)(?=\()")
-SMALL_RANGE_RE = re.compile(r"\d+\s*(?:\.\.[.=<]?|\bto\b|\buntil\b)\s*\d")
+# `0..3`, `1 to 3`, R `1:3`, and the `3` of `3.times` or Go `range 3`.
+SMALL_RANGE_RE = re.compile(r"(?:\d+\s*(?:\.\.[.=<]?|:|\bto\b|\buntil\b)\s*)?\d")
+# `const std::string& x` declares `x`: a word before `::`, `<`, `&`, `*` or another word is a keyword or a type.
+DECLARED_NAME_RE = re.compile(r"[A-Za-z_$][\w$]*(?![\w$])(?!\s*(?:::|[<&*])|\s+[\w$\[{(])")
 
-BOUNDED_ITERATION_LIMIT = 10
 # Bounds of a range, not data to walk: `xs.slice(i + 1)` is the rest of the collection (pairwise, quadratic).
 RANGE_CALLS = {"range", "slice", "subList", "subarray", "skip", "Skip", "drop", "dropFirst", "suffix", "min", "max", "seq", "seq_len", "until", "step"}
 MEMBER_ACCESS_RE = re.compile(r"\s*(?:[?!]?\.(?!\.)|\??->|\$|::|[?!]?\[|\?\?|\|\|)")
@@ -136,7 +140,7 @@ def loop_header(code: str) -> LoopHeader | None:
     for pattern in FOREACH_RES:
         match = pattern.search(code)
         if match:
-            return LoopHeader(set(IDENT_RE.findall(match["targets"])), until_header_end(match["iterable"]))
+            return LoopHeader(set(DECLARED_NAME_RE.findall(match["targets"])), until_header_end(match["iterable"]))
     return None
 
 
@@ -156,7 +160,7 @@ def until_header_end(text: str) -> str:
     return re.sub(r"\s+do$|\s*:$", "", text.strip())
 
 
-def assignment(code: str) -> set[str]:
+def assigned_names(code: str) -> set[str]:
     """Names a line gives a new value: `const { a, b } = load(id)` -> {"a", "b"}.
 
     Empty for `this.total = 1` and `seen[id] = x`, which change something that outlives the iteration,

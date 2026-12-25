@@ -40,3 +40,11 @@ void drain(std::vector<int>& queue) {
     queue.erase(queue.begin());  // expect: list-shift-in-loop
   }
 }
+
+void typedElement(const std::vector<std::string>& xs, std::vector<int>& ys) {
+    for (const std::string& x : xs) {
+        for (auto& y : std::as_const(ys)) { // expect: nested-loop
+            use(x, y);
+        }
+    }
+}

@@ -2,6 +2,7 @@
 
 import pytest
 
+from complexity_scanner.scanners import scan_source
 from complexity_scanner.scanners.text_heuristics import code_only, scan_text
 
 NESTED_BODY = ["    for (const a of listA) {", "      for (const b of listB) {", "        use(a, b);", "      }", "    }"]
@@ -34,3 +35,34 @@ def test_strings_and_comments_are_blanked():
 def test_multiline_template_is_skipped():
     lines = ["const text = `", "  for every item while we wait", "`;", "for (const x of xs) {", "  for (const y of ys) {}", "}"]
     assert [f.line for f in scan_text("t.ts", ".ts", lines)] == [5]
+
+
+@pytest.mark.parametrize(
+    ("rule", "python", "typescript"),
+    [
+        (
+            "blocking-call-in-async",
+            "import time\nasync def f(rows):\n    for row in rows:\n        time.sleep(1)\n",
+            "async function f(rows) {\n  for (const row of rows) {\n    readFileSync(path);\n  }\n}\n",
+        ),
+        (
+            "full-scan-for-first",
+            "for row in rows:\n    print([x for x in xs if x.ok][0])\n",
+            "for (const row of rows) {\n  print(xs.filter((x) => x.ok)[0]);\n}\n",
+        ),
+        (
+            "full-sort-for-top-k",
+            "for row in rows:\n    print(sorted(row.xs)[:3])\n",
+            "for (const row of rows) {\n  print(row.xs.sort().slice(0, 3));\n}\n",
+        ),
+    ],
+    ids=lambda value: value if "\n" not in value else "",
+)
+def test_loop_depth_is_the_same_in_every_language(rule: str, python: str, typescript: str) -> None:
+    depths = [
+        finding.depth
+        for suffix, text in ((".py", python), (".ts", typescript))
+        for finding in scan_source("sample" + suffix, suffix, text, text.splitlines())
+        if finding.kind == rule
+    ]
+    assert depths == [1, 1]

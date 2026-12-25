@@ -34,3 +34,11 @@ def both(owner, admin)
     user.save
   end
 end
+
+def rounds(rows)
+  rows.each do |row|
+    3.times do |side|
+      puts row, side
+    end
+  end
+end

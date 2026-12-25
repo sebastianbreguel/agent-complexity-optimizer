@@ -1,9 +1,10 @@
 """Syntax tests for calls that block, repeat or overbuild. PythonVisitor decides when each one applies."""
 
 import ast
+from collections.abc import Iterable
 
 from .array_patterns import call_name
-from .naming import is_hashed_name
+from .naming import MEMORY_NAME_RE
 
 HTTP_VERBS = ("get", "post", "put", "patch", "delete", "head", "request")
 # Each one holds the event loop until it returns.
@@ -50,6 +51,7 @@ PURE_BUILTINS = {
     *("range", "repr", "reversed", "round", "set", "sorted", "str", "tuple", "zip", *AGGREGATE_BUILTINS),
 }
 PURE_METHODS = {"values", "keys", "items", "get", "index", "count", "copy", *AGGREGATE_METHODS}
+EDITING_METHODS = {"append", "extend", "insert", "update", "setdefault", "pop", "remove", "clear", "sort"}
 
 
 def imported_names(nodes: list[ast.AST]) -> dict[str, str]:
@@ -88,41 +90,52 @@ def is_parser(path: str) -> bool:
 # -- recursion -----------------------------------------------------------------
 
 
-def repeats_subproblems(function: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST | None:
+def find_repeated_subproblem(function: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST | None:
     """The expression that calls `function` twice on slightly smaller arguments: `fib(n - 1) + fib(n - 2)`.
 
     None when a name says results are remembered (`memo`, `cache`, `seen`) or a table is filled in."""
     parameters = {arg.arg for arg in function.args.args}
     names = parameters | {node.id for node in ast.walk(function) if isinstance(node, ast.Name)}
-    if any("memo" in name.lower() or is_hashed_name(name) for name in names):
+    if any(map(MEMORY_NAME_RE.search, names)):
         return None
     if any(isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store) for node in ast.walk(function)):
         return None
     for node in ast.walk(function):
-        if isinstance(node, (ast.BinOp, ast.Call)) and shrinking_calls(node, function.name, parameters) > 1:
-            return node
+        if isinstance(node, (ast.BinOp, ast.Call)):
+            subproblems = [subproblem(call) for call in one_step_calls(node, function.name, parameters)]
+            if len(set(subproblems)) < len(subproblems):
+                return node
     return None
 
 
-def shrinking_calls(node: ast.AST, name: str, parameters: set[str]) -> int:
+def one_step_calls(node: ast.AST, name: str, parameters: set[str]) -> list[ast.Call]:
     """Self-calls with a `parameter ± constant` argument that one evaluation of `node` makes."""
     if isinstance(node, ast.IfExp):  # only one branch runs
-        branches = [shrinking_calls(branch, name, parameters) for branch in (node.body, node.orelse)]
-        return shrinking_calls(node.test, name, parameters) + max(branches)
+        branches = [one_step_calls(branch, name, parameters) for branch in (node.body, node.orelse)]
+        return one_step_calls(node.test, name, parameters) + max(branches, key=len)
     if isinstance(node, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-        return 0
+        return []
     own = isinstance(node, ast.Call) and call_name(node.func) == name and any(is_step(arg, parameters) for arg in node.args)
-    return own + sum(shrinking_calls(child, name, parameters) for child in ast.iter_child_nodes(node))
+    return [node] * own + [call for child in ast.iter_child_nodes(node) for call in one_step_calls(child, name, parameters)]
 
 
 def is_step(node: ast.AST, parameters: set[str]) -> bool:
-    return (
-        isinstance(node, ast.BinOp)
-        and isinstance(node.op, (ast.Sub, ast.Add))
-        and isinstance(node.left, ast.Name)
-        and node.left.id in parameters
-        and isinstance(node.right, ast.Constant)
-    )
+    return isinstance(node, ast.BinOp) and shifted_variable(node) in parameters and isinstance(node.right, ast.Constant)
+
+
+def shifted_variable(node: ast.AST) -> str | None:
+    """`n`, `n - 1` and `room - sizes[i]` are "n", "n" and "room"; None for anything else."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Sub, ast.Add)):
+        node = node.left
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def subproblem(call: ast.Call) -> tuple[str, ...]:
+    """What the arguments are, whatever the step: `f(n - 1, k)` and `f(n - 2, k)` give ("n", "k") and both reach `f(n - 3, k)`.
+
+    `f(node.left, depth + 1)` and `f(node.right, depth + 1)` give different ones: they never meet."""
+    arguments = [*call.args, *(keyword.value for keyword in call.keywords)]
+    return tuple(shifted_variable(argument) or ast.unparse(argument) for argument in arguments)
 
 
 # -- work that is thrown away ---------------------------------------------------
@@ -168,8 +181,7 @@ def paths_read(node: ast.AST) -> set[str]:
     """Every variable an expression reads, with its owners: `self.values[i]` -> {"self.values", "self", "i"}.
 
     Names a comprehension binds for itself are left out: `sum(x.size for x in xs)` reads `xs`."""
-    bound = {child.id for child in ast.walk(node) if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store)}
-    return {ast.unparse(child) for child in ast.walk(node) if isinstance(child, (ast.Name, ast.Attribute))} - bound
+    return {ast.unparse(child) for child in ast.walk(node) if isinstance(child, (ast.Name, ast.Attribute))} - bound_names(node)
 
 
 def is_pure(node: ast.AST) -> bool:
@@ -182,17 +194,45 @@ def is_pure(node: ast.AST) -> bool:
     return True
 
 
-def mutated_paths(body: list[ast.stmt]) -> set[str]:
-    """Variables a loop body may change in place: `xs.append(x)`, `xs[0] = x`, `self.total = x`, `heappush(xs, x)`."""
-    changed = set()
-    for statement in body:
-        for node in ast.walk(statement):
-            if isinstance(node, (ast.Subscript, ast.Attribute)) and not isinstance(node.ctx, ast.Load):
-                changed.add(ast.unparse(node.value if isinstance(node, ast.Subscript) else node))
-            elif isinstance(node, ast.Call):
-                if isinstance(node.func, ast.Attribute) and node.func.attr not in PURE_METHODS:
-                    changed.add(ast.unparse(node.func.value))
-                only_reads = PURE_BUILTINS if isinstance(node.func, ast.Name) else PARSER_METHODS
-                if call_name(node.func) not in only_reads:
-                    changed |= set(map(ast.unparse, node.args))
-    return changed
+def mutated_paths(nodes: list[ast.AST]) -> set[str]:
+    """Variables that may change in place: `xs.append(x)`, `xs[0] = x`, `self.total = x`, `heappush(xs, x)`."""
+    changed = [node for node in nodes if is_field_store(node)]
+    for node in nodes:
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Attribute) and node.func.attr not in PURE_METHODS:
+                changed.append(node.func.value)
+            only_reads = PURE_BUILTINS if isinstance(node.func, ast.Name) else PARSER_METHODS
+            if call_name(node.func) not in only_reads:
+                changed += node.args
+    return set(map(variable_path, changed))
+
+
+def customized_names(nodes: list[ast.AST]) -> set[str]:
+    """Names whose content is edited: `config.name = name`, `config["name"] = name`, `config.update(extra)`."""
+    edited = [node for node in nodes if is_field_store(node)]
+    edited += [node.func.value for node in nodes if isinstance(node, ast.Call) and call_name(node.func) in EDITING_METHODS and isinstance(node.func, ast.Attribute)]
+    return {variable_path(node).split(".")[0] for node in edited}
+
+
+def is_field_store(node: ast.AST) -> bool:
+    return isinstance(node, (ast.Subscript, ast.Attribute)) and not isinstance(node.ctx, ast.Load)
+
+
+def variable_path(node: ast.AST) -> str:
+    """`rows[i].total` -> "rows", `self.total` -> "self.total"."""
+    return ast.unparse(node).split("[")[0]
+
+
+def element_fields(nodes: Iterable[ast.AST], elements: set[str], context: type[ast.expr_context]) -> set[str]:
+    """Fields of `elements` that `nodes` read or write: `account.balance` -> "balance", `row["n"]` -> "'n'"."""
+    accesses = [node for node in nodes if isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(node.ctx, context)]
+    return {
+        node.attr if isinstance(node, ast.Attribute) else ast.unparse(node.slice)
+        for node in accesses
+        if isinstance(node.value, ast.Name) and node.value.id in elements
+    }
+
+
+def bound_names(node: ast.AST) -> set[str]:
+    """Names a comprehension binds for itself: `sum(x.size for x in xs)` -> {"x"}."""
+    return {child.id for child in ast.walk(node) if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store)}

@@ -17,3 +17,13 @@ local function drain(queue)
     print(table.remove(queue))
   end
 end
+
+local function rounds(rows)
+  for _, row in ipairs(rows) do
+    for side = 1, 3 do
+      print(row, side)
+    end
+    print(row) -- table.remove(rows, 1) would be quadratic
+    -- table.remove(rows, 1)
+  end
+end

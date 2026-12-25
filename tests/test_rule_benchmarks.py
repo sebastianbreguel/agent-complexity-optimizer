@@ -7,12 +7,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from benchmark_rules import JS_RUNNER, NOT_MEASURED, RESULTS, TARGET, load_pair, pairs, render, run_shell
+from benchmark_rules import JS_RUNNER, NOT_MEASURED, RESULTS, TARGET, full_size, load_pair, pairs, render, run_shell, task
 from complexity_scanner.rules import RULES
 from complexity_scanner.scanners import scan_source
 
 PAIRS = pairs()
 SIZES = [0, 1, 2, 3, 10, 25]
+# `before` runs these; every other pair has the slow pattern in `before` itself.
+SLOW_HELPERS = {"await-in-loop": "one_by_one", "blocking-call-in-async": "blocking_handler"}
 
 
 def plain(value: Any) -> Any:
@@ -34,7 +36,7 @@ def test_linter_flags_only_the_slow_version(rule: str) -> None:
     text = PAIRS[rule].read_text(encoding="utf-8")
     findings = scan_source(PAIRS[rule].name, PAIRS[rule].suffix, text, text.splitlines())
     assert {finding.kind for finding in findings} == {rule}
-    assert "after" not in {finding.function for finding in findings}
+    assert {finding.function for finding in findings} == {SLOW_HELPERS.get(rule, "before")}
 
 
 @pytest.mark.parametrize("path", with_suffix(".py"))
@@ -60,6 +62,11 @@ def test_javascript_pair_returns_the_same(path: Path) -> None:
 def test_shell_pair_prints_the_same(path: Path) -> None:
     for n in SIZES:
         assert run_shell(path, "before", 1, n).stdout == run_shell(path, "after", 1, n).stdout, f"n = {n}"
+
+
+def test_saved_times_are_of_the_current_pairs() -> None:
+    saved = [(row["rule"], row["task"], row["full"]["n"]) for row in json.loads(RESULTS.read_text(encoding="utf-8"))["results"]]
+    assert saved == [(rule, task(path), full_size(path)) for rule, path in PAIRS.items()], "Run: scripts/benchmark_rules.py"
 
 
 def test_benchmarks_page_is_current() -> None:

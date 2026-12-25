@@ -338,7 +338,7 @@ for value in values:
 
 **Fix.** Compute it once before the loop and reuse the variable.
 
-**Check first.** Before the loop it also runs when the loop is empty: max([]) raises, and a missing file now fails with no items.
+**Check first.** Check that no call in the loop changes the data from elsewhere (`optimizer.step()`). Before the loop it also runs when the loop is empty: max([]) raises, and a missing file now fails with no items.
 
 ## list-shift-in-loop
 
@@ -367,7 +367,7 @@ while queue:
 
 ## nested-loop
 
-Loop over an independent collection inside another loop: O(n*m) or worse.
+Loop over an independent collection inside another loop, or over every pair (combinations, product): O(n*m) or worse.
 
 Before:
 

@@ -2,6 +2,7 @@
 
 import numba
 import numpy as np
+from numba import njit as fast
 
 
 def weigh(values, weights):
@@ -117,3 +118,58 @@ def score_each(items, model):
     for a, b in items:
         distances[a, b] = 1
     return out, channels, distances
+
+
+def embedding_matrix(words, vectors, word_index, vocab, size):
+    matrix = np.zeros((len(words), size))
+    for i, word in enumerate(words):
+        matrix[i] = vectors[word]
+    for word, i in word_index.items():
+        if word in vectors:
+            matrix[i] = vectors[word]
+    ids = np.empty(len(words))
+    for i, word in enumerate(words):
+        ids[i] = vocab[word]
+    return matrix, ids
+
+
+def named_axes(values):
+    axes = (0, 1, 2)
+    out = np.empty(3)
+    for i in axes:
+        out[i] = values[i] * 2
+    return out
+
+
+@fast(cache=True)
+def aliased_compiler(n):
+    out = np.empty(n)
+    for i in range(n):
+        out[i] = i * 2
+    return out
+
+
+def take_known(values, order):
+    out = np.zeros(len(order))
+    for i, source in enumerate(order):  # expect: array-element-loop
+        if source != -1:
+            out[i] = values[source]
+    return out
+
+
+def edge_radii(head, tail, dists, graph, n_vertices):
+    ro = np.zeros(n_vertices)
+    for i in range(len(head)):  # expect: array-element-loop
+        j = head[i]
+        k = tail[i]
+        distance = dists[j, k] * graph.data[i]
+        ro[j] += distance
+        ro[k] += distance
+    return ro
+
+
+def weight_per_target(targets, weights, n_vertices):
+    total = np.zeros(n_vertices)
+    for i, target in enumerate(targets):  # expect: array-element-loop
+        total[target] += weights[i] * 2
+    return total

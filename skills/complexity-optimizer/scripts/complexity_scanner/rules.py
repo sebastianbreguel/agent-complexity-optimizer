@@ -93,7 +93,7 @@ RULES = {
     "nested-loop": Rule(
         "medium",
         4,
-        "Loop over an independent collection inside another loop: O(n*m) or worse.",
+        "Loop over an independent collection inside another loop, or over every pair (combinations, product): O(n*m) or worse.",
         "Index the inner collection once (map/set/grouping), or use sort + two pointers / sweep line for pairwise work.",
         bad="for order in orders:\n    for user in users:\n        if user.id == order.user_id:\n            order.user = user",
         good="user_by_id = {user.id: user for user in users}\nfor order in orders:\n    order.user = user_by_id.get(order.user_id)",
@@ -295,7 +295,7 @@ RULES = {
         "Compute it once before the loop and reuse the variable.",
         bad="for value in values:\n    shares.append(value / sum(values))",
         good="total = sum(values)\nfor value in values:\n    shares.append(value / total)",
-        trap="Before the loop it also runs when the loop is empty: max([]) raises, and a missing file now fails with no items.",
+        trap="Check that no call in the loop changes the data from elsewhere (`optimizer.step()`). Before the loop it also runs when the loop is empty: max([]) raises, and a missing file now fails with no items.",
     ),
     "defer-in-loop": Rule(
         "medium",

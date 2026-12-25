@@ -25,7 +25,7 @@ from pathlib import Path
 from types import ModuleType
 
 ROOT = Path(__file__).resolve().parent.parent
-PAIRS = ROOT / "benchmarks" / "rules"
+PAIRS_FOLDER = ROOT / "benchmarks" / "rules"
 RESULTS = ROOT / "benchmarks" / "rules-results.json"
 TARGET = ROOT / "docs" / "benchmarks.md"
 JS_RUNNER = ROOT / "scripts" / "benchmark_pair.js"
@@ -45,8 +45,8 @@ NOT_MEASURED = {
 @dataclass(frozen=True)
 class Timing:
     n: int
-    before: float  # seconds per call, median of REPEATS samples
-    after: float
+    before_seconds: float  # per call, median of REPEATS samples
+    after_seconds: float
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,7 @@ def seconds_per_call(run: Callable[[int], float]) -> float:
     return seconds / calls
 
 
-def alternate(run: Callable[[str, int], float], n: int) -> Timing:
+def time_both_sides(run: Callable[[str, int], float], n: int) -> Timing:
     """Median of samples taken in turns, so a slow moment of the machine hits both sides."""
     samples: dict[str, list[float]] = {"before": [], "after": []}
     for _ in range(REPEATS):
@@ -100,7 +100,7 @@ def time_python(path: Path, sizes: Sequence[int]) -> list[Timing]:
                 function(*arguments)
             return time.perf_counter() - start
 
-        return alternate(run, n)
+        return time_both_sides(run, n)
 
     return [timing(n) for n in sizes]
 
@@ -124,7 +124,14 @@ def run_shell(path: Path, side: str, calls: int, n: int) -> subprocess.Completed
 
 
 def time_shell(path: Path, sizes: Sequence[int]) -> list[Timing]:
-    return [alternate(lambda side, calls, n=n: float(run_shell(path, side, calls, n).stderr.replace(",", ".")), n) for n in sizes]
+    def timing(n: int) -> Timing:
+        def run(side: str, calls: int) -> float:
+            printed_seconds = run_shell(path, side, calls, n).stderr
+            return float(printed_seconds.replace(",", "."))  # some locales print 0,123
+
+        return time_both_sides(run, n)
+
+    return [timing(n) for n in sizes]
 
 
 TIMERS = {".py": time_python, ".js": time_javascript, ".sh": time_shell}
@@ -134,7 +141,7 @@ TIMERS = {".py": time_python, ".js": time_javascript, ".sh": time_shell}
 
 
 def pairs() -> dict[str, Path]:
-    return {path.stem: path for path in sorted(PAIRS.iterdir()) if path.suffix in TIMERS}
+    return {path.stem: path for path in sorted(PAIRS_FOLDER.iterdir()) if path.suffix in TIMERS}
 
 
 def full_size(path: Path) -> int:
@@ -144,8 +151,8 @@ def full_size(path: Path) -> int:
 
 def task(path: Path) -> str:
     """The first comment or docstring line of a pair."""
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return lines[path.suffix == ".sh"].strip('"/# ')
+    description_line = 1 if path.suffix == ".sh" else 0  # below the shebang
+    return path.read_text(encoding="utf-8").splitlines()[description_line].strip('"/# ')
 
 
 def measure(rule: str, path: Path) -> Result:
@@ -157,14 +164,14 @@ def measure(rule: str, path: Path) -> Result:
 # -- the page ----------------------------------------------------------------------
 
 
-def duration(seconds: float) -> str:
+def duration_label(seconds: float) -> str:
     for limit, unit, scale in ((1e-6, "ns", 1e9), (1e-3, "µs", 1e6), (1, "ms", 1e3)):
         if seconds < limit:
             return f"{seconds * scale:.3g} {unit}"
     return f"{seconds:.3g} s"
 
 
-def times(ratio: float) -> str:
+def speedup_label(ratio: float) -> str:
     return f"{ratio:,.0f}x" if ratio >= 10 else f"{ratio:.1f}x"
 
 
@@ -187,12 +194,12 @@ def render(measured: dict) -> str:
         "| Rule | Task | n | Before | After | Faster | Before, n doubled | After, n doubled | Faster at small n |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
-    for result in sorted(results, key=lambda result: -result.full.before / result.full.after):
+    for result in sorted(results, key=lambda result: -result.full.before_seconds / result.full.after_seconds):
         small, half, full = result.small, result.half, result.full
         lines.append(
-            f"| [`{result.rule}`](rules.md#{result.rule}) | {result.task} | {full.n:,} | {duration(full.before)} | {duration(full.after)} "
-            f"| **{times(full.before / full.after)}** | {times(full.before / half.before)} | {times(full.after / half.after)} "
-            f"| {times(small.before / small.after)} (n = {small.n}) |"
+            f"| [`{result.rule}`](rules.md#{result.rule}) | {result.task} | {full.n:,} | {duration_label(full.before_seconds)} | {duration_label(full.after_seconds)} "
+            f"| **{speedup_label(full.before_seconds / full.after_seconds)}** | {speedup_label(full.before_seconds / half.before_seconds)} | {speedup_label(full.after_seconds / half.after_seconds)} "
+            f"| {speedup_label(small.before_seconds / small.after_seconds)} (n = {small.n}) |"
         )
     lines += [
         "",
@@ -233,7 +240,7 @@ def main() -> None:
             result = measure(rule, path)
             results.append(result)
             full = result.full
-            print(f"{rule:<26}{duration(full.before):>10} -> {duration(full.after):>8}  {times(full.before / full.after)}", flush=True)
+            print(f"{rule:<26}{duration_label(full.before_seconds):>10} -> {duration_label(full.after_seconds):>8}  {speedup_label(full.before_seconds / full.after_seconds)}", flush=True)
     if not args.rule:
         measured = {"machine": machine(), "results": [asdict(result) for result in results]}
         RESULTS.write_text(json.dumps(measured, indent=1) + "\n", encoding="utf-8")

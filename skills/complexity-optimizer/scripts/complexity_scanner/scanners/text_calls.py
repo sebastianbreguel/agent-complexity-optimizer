@@ -3,8 +3,9 @@
 import re
 
 from .line_expressions import closing_bracket, split_arguments
+from .naming import MEMORY_NAME
 
-JS_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte"}
+JS_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
 JSX_SUFFIXES = {".jsx", ".tsx"}
 KOTLIN_SUFFIXES = {".kt", ".kts"}
 
@@ -21,8 +22,10 @@ BLOCKING_CALLS = [
     (KOTLIN_SUFFIXES, r"\bThread\.sleep\s*\(|\brunBlocking\b"),
 ]
 ASYNC_RE = re.compile(r"\basync\b|\bsuspend\s+fun\b")
-# A function without a name of its own: `(req, res) => {`, `go func() {`, `function () {`.
-ANONYMOUS_FUNCTION_RE = re.compile(r"(?:=>|\bfunc\s*\([^{]*|\bfunction\s*\*?\s*\([^{]*)\s*\{$")
+# A function without a name of its own: `(req, res) => {`, `go func() {`, `function () {`, Rust `move || {` and `(|x| -> T {`.
+ANONYMOUS_FUNCTION_RE = re.compile(
+    r"(?:=>|\bfunc\s*\([^{]*|\bfunction\s*\*?\s*\([^{]*|(?:\bmove\s*|[(,=]\s*)\|[^|]*\|(?:\s*->[^{]*)?)\s*\{$"
+)
 
 # Built to be shared: they own a connection pool or load locale and pattern data.
 SHARED_OBJECTS = [
@@ -40,7 +43,7 @@ SHARED_OBJECTS = [
 LOCALE_COMPARATOR_RE = re.compile(r"\.(?:sort|toSorted)\(.*\.localeCompare\((?=[^()]*,)")
 
 VARIABLE = r"((?:this\.)?[A-Za-z_$][\w$]*)"
-REPEATED_SCANS = [
+INVARIANT_AGGREGATES = [
     (JS_SUFFIXES, rf"\bMath\.(?:max|min)\(\s*\.\.\.{VARIABLE}\s*\)|\bnew\s+Set\(\s*{VARIABLE}\s*\)\.has\("),
     ({".rb"}, rf"(?<![\w.@]){VARIABLE}\.(?:max|min|sum)\b(?!\s*[({{\w?]|\s*=[^=])"),
     (
@@ -64,6 +67,7 @@ FULL_FILTERS = [
 
 # `n - 1`, `row + 1`: a subproblem one step away from this one.
 STEP_ARGUMENT_RE = re.compile(r"\w+\s*[-+]\s*\d+")
+SHIFTED_VARIABLE_RE = re.compile(r"(\w+)\s*(?:[-+].*)?")  # `n`, `n - 1`, `room - sizes[i]`
 BRANCH_RE = re.compile(r"\?|;|(?<!:):(?!:)|\belse\b")
 # The lookaheads leave the next comma or bracket in place, so `f(xs, ys)` yields both names.
 CHANGED_NAME_RE = re.compile(
@@ -71,7 +75,7 @@ CHANGED_NAME_RE = re.compile(
     r"|\.(?:push|pop|shift|unshift|splice|sort|reverse|fill|add|delete|clear|set|append|remove\w*|insert|Add\w*|Remove\w*|Clear|concat)\b))"
     r"|(?:(?<!Set)\(|,)\s*([\w$.]+)(?=\s*[,)])"
 )
-REMEMBERS_RE = re.compile(r"memo|cache|seen|visited|\]\s*=[^=]|\.(?:set|put|add|insert)\(", re.IGNORECASE)
+REMEMBERS_RE = re.compile(MEMORY_NAME + r"|\]\s*=[^=]|\.(?:set|put|add|insert)\(", re.IGNORECASE)
 
 RANDOM_KEY_RE = re.compile(r"\bkey=\{\s*(?:Math\.random|uuid(?:v4)?|nanoid|crypto\.randomUUID|Date\.now)\(\)")
 INLINE_CONTEXT_RE = re.compile(r"<[\w.]+\.Provider\s+value=\{\s*[{\[]")
@@ -87,10 +91,10 @@ CPP_COPIED_ELEMENT_RE = re.compile(
 def blocks_event_loop(code: str, suffix: str, blocking: re.Pattern) -> bool:
     match = blocking.search(code)
     # Rust hands blocking work to a thread as a closure: `spawn_blocking(move || std::fs::read(path))`.
-    return bool(match) and not (suffix == ".rs" and code[: match.start()].rstrip().endswith("||"))
+    return bool(match) and not (suffix == ".rs" and code[: match.start()].rstrip().endswith("|"))
 
 
-def block(lines: list[str], start: int, indent: int) -> str:
+def block_text(lines: list[str], start: int, indent: int) -> str:
     """The header at line number `start` and the deeper-indented lines below it."""
     end = start
     while end < len(lines) and (not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip(" \t")) > indent):
@@ -104,10 +108,17 @@ def repeats_subproblems(code: str, function: str) -> bool:
         return False
     call = re.compile(rf"(?<![\w.])(?:this\.|self\.|Self::)?{re.escape(function)}\(")
     for branch in BRANCH_RE.split(code):
-        steps = [match for match in call.finditer(branch) if any(map(STEP_ARGUMENT_RE.fullmatch, split_arguments(branch, match.end() - 1)))]
-        if len(steps) > 1:
+        arguments = [split_arguments(branch, match.end() - 1) for match in call.finditer(branch)]
+        subproblems = [tuple(map(without_step, given)) for given in arguments if any(map(STEP_ARGUMENT_RE.fullmatch, given))]
+        if len(set(subproblems)) < len(subproblems):
             return True
     return False
+
+
+def without_step(argument: str) -> str:
+    """`n - 1` -> "n": `f(n - 1)` and `f(n - 2)` meet again, `f(node.left, depth + 1)` and `f(node.right, depth + 1)` never do."""
+    shifted = SHIFTED_VARIABLE_RE.fullmatch(argument)
+    return shifted.group(1) if shifted else argument
 
 
 def changed_names(text: str) -> set[str]:

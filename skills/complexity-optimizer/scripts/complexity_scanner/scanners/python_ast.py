@@ -15,7 +15,16 @@ from . import array_patterns as arrays
 from . import element_loops
 from . import python_calls as calls
 from .array_patterns import call_name, called_name, names_in
-from .naming import is_batch_name, is_batch_size_name, is_constant_name, is_hashed_name, is_retry_name, is_sequential_name, name_tokens
+from .naming import (
+    BOUNDED_ITERATION_LIMIT,
+    is_batch_name,
+    is_batch_size_name,
+    is_constant_name,
+    is_hashed_name,
+    is_retry_name,
+    is_sequential_name,
+    name_tokens,
+)
 
 # Calls that are I/O whatever the receiver; query-like names need a client-looking receiver or a
 # SQL string argument; generic verbs (get, filter, save, ...) always need a client-looking receiver.
@@ -101,7 +110,7 @@ CONSTANT_TIME_TYPES = {
 OPTIONAL_WRAPPERS = {"Optional", "Union", "None"}
 # Wrappers that keep the iterable's root: `enumerate(row)` still walks `row`.
 ITERABLE_WRAPPERS = {"list", "tuple", "enumerate", "sorted", "reversed", "iter"}
-BOUNDED_ITERATION_LIMIT = 10
+FRONT_DROP_LIMIT = 10  # `xs[1:]` drops a few elements, `ids[5000:]` a batch
 SHORT_STRING_LIMIT = 32
 ROW_ITERATORS = {"iterrows", "itertuples"}
 ACCUMULATING_CALLS = {"concat", "concatenate", "append", "vstack", "hstack", "union"}
@@ -128,11 +137,35 @@ class LoopFrame:
     restarted: set[str] = field(default_factory=set)  # names the body sets back to a constant: `line = b""`
     body: list[ast.stmt] = field(default_factory=list)
     changing: set[str] = field(default_factory=set)  # targets plus every name the body assigns
+    iterable: ast.AST | None = None
+    closures: dict[str, ast.AST] = field(default_factory=dict)  # functions defined next to the loop, by name
+
+    @cached_property
+    def nodes(self) -> list[ast.AST]:
+        """The body and the functions of the same scope it calls, which can change the same variables."""
+        body = [node for statement in self.body for node in ast.walk(statement)]
+        called = {node.func.id for node in body if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+        return body + [node for name in called & self.closures.keys() for node in ast.walk(self.closures[name])]
 
     @cached_property
     def mutated(self) -> set[str]:
         """What the body may change in place, as written: "xs", "self.values"."""
-        return calls.mutated_paths(self.body)
+        return calls.mutated_paths(self.nodes)
+
+    @cached_property
+    def customized(self) -> set[str]:
+        return calls.customized_names(self.nodes)
+
+    @cached_property
+    def written_fields(self) -> set[str]:
+        return calls.element_fields(self.nodes, self.targets, ast.Store)
+
+    def changes_elements(self, node: ast.AST) -> bool:
+        """`account.balance -= fee` in a loop over `accounts`, when `node` reads the balance of every account."""
+        if not self.written_fields or not calls.paths_read(self.iterable) & calls.paths_read(node):
+            return False
+        read = calls.element_fields(ast.walk(node), calls.bound_names(node), ast.Load)
+        return not read or bool(read & self.written_fields)
 
 
 @dataclass
@@ -147,6 +180,7 @@ class ScopeFacts:
     top_k_sorts: set[ast.AST]  # full sorts whose result is only read as `order[:k]`
     arrays: set[str]  # `weights = np.zeros(n)`
     recursive_parameters: set[str]  # parameters of a function that calls itself
+    closures: dict[str, ast.AST]  # functions defined inside it, by name
 
 
 def receiver_name(func: ast.AST) -> str:
@@ -308,7 +342,7 @@ def set_returning_functions(nodes: list[ast.AST]) -> frozenset[str]:
 
 
 def constant_time_attributes(nodes: list[ast.AST]) -> set[str]:
-    """Attribute names that hold a set/dict anywhere in the file (assigned or annotated as one)."""
+    """Attribute names that hold a set/dict anywhere in the file (assigned or annotated as one, or used like one: `self.plan.add(x)`)."""
     attrs = set()
     for node in nodes:
         if isinstance(node, ast.Assign) and is_constant_time_value(node.value):
@@ -401,6 +435,8 @@ def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, encl
     grown, hashed, index_names = set(), set(), set()
     prefix_reads: list[tuple[str, set[str]]] = []  # `ordered[i, :k]` -> ("ordered", {"k"})
     loop_targets: set[str] = set()
+    closures: dict[str, ast.AST] = {}
+    subscripted, tested = set(), set()  # (collection, key) of `vectors[word]` and of `word in vectors`
     for node in ast.walk(scope):
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             values.setdefault(node.targets[0].id, []).append(node.value)
@@ -410,6 +446,8 @@ def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, encl
             (grown if node.attr in GROWING_METHODS else hashed).add(node.value.id)
         elif isinstance(node, ast.Subscript):
             index_names |= names_in(node.slice)
+            if isinstance(node.value, ast.Name):
+                subscripted.add((node.value.id, ast.unparse(node.slice)))
             if isinstance(node.value, ast.Name) and isinstance(node.ctx, ast.Load) and arrays.keeps_top_k(node.slice):
                 bound = node.slice.elts[-1] if isinstance(node.slice, ast.Tuple) else node.slice
                 prefix_reads.append((node.value.id, names_in(bound)))
@@ -417,6 +455,11 @@ def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, encl
             loop_targets |= names_in(node.target)
         elif isinstance(node, ast.Call) and node.args and arrays.is_array_module_call(node, arrays.MASK_CALLS):
             index_names |= names_in(node.args[0])
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node is not scope:
+            closures[node.name] = node
+        elif isinstance(node, ast.Compare) and isinstance(node.ops[0], (ast.In, ast.NotIn)):
+            tested.add((ast.unparse(node.comparators[0]), ast.unparse(node.left)))
+    hashed |= {collection for collection, _ in subscripted & tested}  # `if word in vectors: vectors[word]` is a dict
     # One sort serves every size in `[ordered[:k] for k in sizes]`, so those reads are not a top-k.
     top_k_reads = Counter(name for name, bound in prefix_reads if not bound & loop_targets)
     # Assigned only through plain `name = value`: a loop target or `+=` may hold anything.
@@ -430,7 +473,7 @@ def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, encl
         },
         lists={name for name, found in plain.items() if all(is_list_value(v) for v in found)},
         hashed=hashed,
-        arrays={name for name, found in values.items() if any(map(element_loops.is_array_call, found))},
+        arrays={name for name, found in values.items() if any(map(arrays.is_array_call, found))},
         immutable={name: rule for name, found in values.items() if (rule := immutable_growth_rule(found[0], is_local=True))},
         index_names=index_names,
         top_k_sorts={
@@ -439,6 +482,7 @@ def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, encl
             if len(found) == 1 and arrays.sorts_everything(found[0]) and 0 < loads[name] == top_k_reads[name]
         },
         recursive_parameters={arg.arg for arg in scope.args.args} if recursive else set(),
+        closures=closures,
     )
 
 
@@ -464,6 +508,7 @@ class PythonVisitor(ast.NodeVisitor):
         self.function_depth = 0
         self.scopes_compiling_jit: set[str] = set()
         self.stored_for_reuse: set[ast.AST] = set()  # `KERNELS[key] = numba.njit(f)` or a `global` name: compiled once, kept
+        self.assigned_names: dict[ast.AST, set[str]] = {}  # the names each value inside a loop goes to
         self.global_names: set[str] = set()
         self.compiled = path.endswith((".pyx", ".pxi"))  # inside Cython or numba code, where a loop per element is fine
         self.in_element_loop = False  # inside a loop already reported as array-element-loop
@@ -529,17 +574,21 @@ class PythonVisitor(ast.NodeVisitor):
             and isinstance(node.func, ast.Name)
             and node.func.id in COPYING_CONSTRUCTORS
             and len(node.args) == 1
-            and not is_bounded_iterable(node.args[0])
+            and not self.is_small_collection(node.args[0])
             and not self.holds_iteration_data(node.args[0])
         )
+
+    def is_small_collection(self, node: ast.AST) -> bool:
+        """`(0, 1)`, `range(3)` or `sides` after `sides = ("left", "right")`: walking it doesn't grow with input."""
+        return is_bounded_iterable(node) or (isinstance(node, ast.Name) and node.id in self.facts.small_literals)
 
     def is_constant_time(self, node: ast.AST) -> bool:
         if self.rebuilds_shared_collection(node):
             return False
-        if is_constant_time_value(node, self.set_returning) or is_bounded_iterable(node):
+        if is_constant_time_value(node, self.set_returning) or self.is_small_collection(node):
             return True
         if isinstance(node, ast.Name):
-            if node.id in self.constant_time_names or node.id in self.facts.small_literals:
+            if node.id in self.constant_time_names:
                 return True
             return (is_hashed_name(node.id) or node.id in self.facts.hashed) and node.id not in self.facts.lists
         if isinstance(node, ast.Attribute):
@@ -563,13 +612,17 @@ class PythonVisitor(ast.NodeVisitor):
         outer_facts, self.facts = self.facts, scope_facts(node, self.scopes[-1] if self.scopes else "")
         outer_async, self.in_async = self.in_async, isinstance(node, ast.AsyncFunctionDef)
         outer_leaving, self.leaving_loop = self.leaving_loop, False
-        outer_memoized = self.memoized
-        self.memoized = outer_memoized or any(arrays.called_name(d) in arrays.MEMOIZERS for d in node.decorator_list)
+        cached = has_cache_decorator(node)
+        outer_memoized, self.memoized = self.memoized, self.memoized or cached
         outer_compiled = self.compiled
-        self.compiled = outer_compiled or element_loops.is_compiled(node)
+        self.compiled = (
+            outer_compiled
+            or element_loops.is_compiled(node)
+            or any(arrays.is_compiler(decorator, self.numba_compilers) for decorator in node.decorator_list)
+        )
         self.scopes.append(node.name)
-        if self.facts.recursive_parameters and not has_cache_decorator(node):
-            repeated = calls.repeats_subproblems(node)
+        if self.facts.recursive_parameters and not cached:
+            repeated = calls.find_repeated_subproblem(node)
             if repeated is not None:
                 self.add(repeated, "exponential-recursion")
         self.function_depth += 1
@@ -631,9 +684,8 @@ class PythonVisitor(ast.NodeVisitor):
         targets = names_in(target) if target else set()
         described_by = targets | identifiers(iterable if iterable is not None else condition)
         retry = any(is_retry_name(name) for name in described_by)
-        bounded = iterable is not None and is_bounded_iterable(iterable)
+        bounded = iterable is not None and self.is_small_collection(iterable)
         if iterable is not None:
-            bounded = bounded or (isinstance(iterable, ast.Name) and iterable.id in self.facts.small_literals)
             follows_outer_loop = self.is_derived(iterable) or self.holds_iteration_data(iterable)
         else:
             follows_outer_loop = bool(self.loops) and isinstance(node, ast.While) and self.is_advancing_pointer(node)
@@ -646,14 +698,17 @@ class PythonVisitor(ast.NodeVisitor):
             self.add(node, "dataframe-row-loop", self.depth + 1)
         per_item = kind != "while" and not (batched or retry or bounded)
         body = node.body if isinstance(node, (ast.For, ast.AsyncFor, ast.While)) else []
-        self.loops.append(LoopFrame(kind, targets, counts, per_item, body=body, changing=targets | stored_names(body)))
+        changing = targets | stored_names(body)
+        self.loops.append(
+            LoopFrame(kind, targets, counts, per_item, body=body, changing=changing, iterable=iterable, closures=self.facts.closures)
+        )
 
     def in_per_item_loop(self) -> bool:
         return any(frame.per_item for frame in self.loops)
 
     def visit_For(self, node: ast.For | ast.AsyncFor) -> None:
         self.visit(node.iter)  # evaluated once, in the enclosing scope
-        if not (self.compiled or self.in_element_loop or is_bounded_iterable(node.iter)):
+        if not (self.compiled or self.in_element_loop or self.is_small_collection(node.iter)):
             self.in_element_loop = element_loops.fills_array_by_element(node, self.facts.arrays, self.is_constant_time)
             if self.in_element_loop:
                 self.add(node, "array-element-loop", self.depth + 1)
@@ -722,6 +777,7 @@ class PythonVisitor(ast.NodeVisitor):
         if self.loops:
             frame = self.loops[-1]
             (frame.restarted if isinstance(node.value, ast.Constant) else frame.fresh).update(names)
+            self.assigned_names[node.value] = names
         if self.depth and names & self.facts.index_names and arrays.compares_array_with_key(node.value, self.changing_names(names_in(node.value))):
             self.add(node, "mask-scan-in-loop")
         if node.value in self.facts.top_k_sorts:
@@ -739,7 +795,7 @@ class PythonVisitor(ast.NodeVisitor):
         if not (isinstance(target, ast.Name) and isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and len(value.args) == 1):
             return False
         changes_copy = any(target.id in frame.mutated for frame in self.loops)
-        builds_set = value.func.id in {"set", "frozenset"} and not self.is_constant_time_iterable(value.args[0])
+        builds_set = value.func.id in {"set", "frozenset"} and not self.is_small_collection(value.args[0])
         return builds_set and not changes_copy and self.is_invariant(value.args[0])
 
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
@@ -747,7 +803,7 @@ class PythonVisitor(ast.NodeVisitor):
             rule = ""
             if isinstance(node.target, ast.Name) and node.target.id not in self.loops[-1].fresh | self.loops[-1].restarted:
                 rule = self.facts.immutable.get(node.target.id, "")
-            elif isinstance(node.target, ast.Attribute) and not self.is_derived(node.target):
+            elif isinstance(node.target, ast.Attribute) and not self.is_derived(node.target) and root_name(node.target) not in self.loops[-1].fresh:
                 rule = self.immutable_attributes.get(node.target.attr, "")
             if rule:
                 self.add(node, rule)
@@ -901,19 +957,22 @@ class PythonVisitor(ast.NodeVisitor):
             if path in calls.EXECUTORS or (shared and not self.changing_names(names_in(node))):
                 self.add(node, "construct-in-loop")
         collection = calls.aggregated_collection(node)
-        parses = calls.is_parser(path) and bool(node.args) and all(map(self.is_invariant, node.args))
-        if parses or (collection is not None and not self.is_constant_time_iterable(collection) and self.is_invariant(collection)):
+        parses = calls.is_parser(path) and bool(node.args) and self.could_parse_once(node)
+        if parses or (collection is not None and not self.is_small_collection(collection) and self.is_invariant(collection)):
             self.add(node, "invariant-work-in-loop", self.depth + 1)
 
-    def is_constant_time_iterable(self, node: ast.AST) -> bool:
-        return is_bounded_iterable(node) or (isinstance(node, ast.Name) and node.id in self.facts.small_literals)
+    def could_parse_once(self, node: ast.Call) -> bool:
+        """False for a `while` that reads a file until it changes, and for `config = json.loads(raw)` when each iteration edits its copy."""
+        names = self.assigned_names.get(node, set())
+        edits_copy = any(names & frame.customized for frame in self.loops)
+        return self.in_per_item_loop() and not edits_copy and all(map(self.is_invariant, node.args))
 
     def is_invariant(self, node: ast.AST) -> bool:
         """`node` has the same value on every iteration of the innermost loop, which doesn't end here."""
         if self.leaving_loop or not calls.is_pure(node):
             return False
         read = calls.paths_read(node)
-        return not self.changing_names(read) and not any(read & frame.mutated for frame in self.loops)
+        return not self.changing_names(read) and not any(read & frame.mutated or frame.changes_elements(node) for frame in self.loops)
 
     def check_array_call_in_loop(self, node: ast.Call, name: str) -> None:
         targets = self.changing_names(names_in(node))
@@ -976,7 +1035,7 @@ def drops_first_elements(target: ast.AST, value: ast.AST) -> bool:
         and isinstance(value.slice, ast.Slice)
         and isinstance(value.slice.lower, ast.Constant)
         and isinstance(value.slice.lower.value, int)  # `df["2024-01-01":]` slices by label
-        and value.slice.lower.value <= BOUNDED_ITERATION_LIMIT
+        and value.slice.lower.value <= FRONT_DROP_LIMIT
         and value.slice.upper is None
         and value.slice.step is None
         and ast.unparse(target) == ast.unparse(value.value)

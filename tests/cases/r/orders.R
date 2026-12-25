@@ -16,3 +16,11 @@ collect_totals <- function(orders) {
   }
   totals
 }
+
+rounds <- function(orders) {
+  for (order in orders) {
+    for (side in 1:3) {
+      print(side)
+    }
+  }
+}

@@ -11,3 +11,19 @@ async fn fetch_all(urls: &[String]) {
 fn wait() {
     std::thread::sleep(Duration::from_secs(1));
 }
+
+async fn offloaded(path: String) {
+    tokio::task::spawn_blocking(move || {
+        std::fs::read(&path)
+    });
+    let data = tokio::task::spawn_blocking(move || {
+        std::fs::read(&path)
+    });
+    let text = tokio::task::spawn_blocking(move || -> io::Result<String> {
+        std::fs::read_to_string(&path)
+    });
+    std::thread::spawn(|| {
+        std::thread::sleep(PAUSE);
+    });
+    std::thread::sleep(PAUSE); // expect: blocking-call-in-async
+}

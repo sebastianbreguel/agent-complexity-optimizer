@@ -114,3 +114,16 @@ def drops_batches(ids):
     while ids:
         print(ids[:5000])
         ids = ids[5000:]
+
+
+class Page:
+    def __init__(self):
+        self.text = ""
+
+
+def pages(docs, report):
+    for doc in docs:
+        page = Page()
+        page.text += doc.title
+        page.text += doc.body
+        report.text += doc.title  # expect: string-concat-in-loop

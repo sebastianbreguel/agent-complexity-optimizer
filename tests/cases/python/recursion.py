@@ -86,3 +86,22 @@ def power(base, exponent):
 
 def collatz(n, steps):
     return steps if n == 1 else (collatz(n - 1, steps) if n % 2 else collatz(n // 2, steps + 1))
+
+
+def height(node, level):
+    return max(height(node.left, level + 1), height(node.right, level + 1)) if node else level
+
+
+def render(node, indent):
+    left, right = node.children
+    return render(left, indent + 2) + str(node.value) + render(right, indent + 2)
+
+
+def grid_paths(row_index, column):
+    if row_index < 0 or column < 0:
+        return 1
+    return grid_paths(row_index - 1, column) + grid_paths(row_index, column - 1)  # expect: exponential-recursion
+
+
+def tilings(node, n):
+    return tilings(node.next, n - 1) + tilings(node.next, n - 2)  # expect: exponential-recursion

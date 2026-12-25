@@ -6,6 +6,9 @@ import re
 from pathlib import Path
 
 import pytest
+from benchmark_rules import NOT_MEASURED
+from complexity_scanner.rules import RULES
+from render_rules import LANGUAGES
 
 ROOT = Path(__file__).resolve().parent.parent
 PERF_SCOUT_REFERENCES = ROOT / "skills" / "complexity-optimizer" / "references" / "perf-scout"
@@ -58,3 +61,11 @@ def test_script_paths_in_code_blocks_exist(doc: Path) -> None:
 
 def test_docs_are_checked() -> None:
     assert len(DOCS) >= 9, "docs/ and perf-scout reference pages should be part of the link check"
+
+
+def test_readme_counts_are_current() -> None:
+    readme = (ROOT / "README.md").read_text()
+    rules = len(RULES) - 1  # parse-error reports a file, not a pattern
+    assert set(re.findall(r"(\d+) rules\b", readme)) == {str(rules)}
+    assert f"{rules - len(NOT_MEASURED)} of the {rules}" in readme
+    assert f"{len(LANGUAGES)} languages" in readme
