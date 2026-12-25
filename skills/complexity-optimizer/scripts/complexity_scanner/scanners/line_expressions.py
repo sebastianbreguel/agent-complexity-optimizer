@@ -31,7 +31,6 @@ RANGE_CALLS = {"range", "slice", "subList", "subarray", "skip", "Skip", "drop", 
 MEMBER_ACCESS_RE = re.compile(r"\s*(?:[?!]?\.(?!\.)|\??->|\$|::|[?!]?\[|\?\?|\|\|)")
 ASSIGNMENT_RE = re.compile(r"^(?P<names>[^=!+\-/%^(]+?)\s*(?::=|=(?![=>~]))\s*(?P<value>.*)$")
 DECLARATION_KEYWORDS_RE = re.compile(r"^(?:const|let|var|val|auto|final|local|my|mut)\b")
-CONSTANT_VALUE_RE = re.compile(r"(?:-?\d[\w.]*|true|false|null|nil|None|undefined|\"\")\s*[;,]?\s*$")
 
 
 def closing_bracket(code: str, opening: int) -> int:
@@ -91,8 +90,7 @@ def is_small_literal(expression: str) -> bool:
     opening = factory.end() if factory else 0
     if not (factory or text.startswith("[")) or closing_bracket(text, opening) != len(text) - 1 or "..." in text:
         return False
-    elements = split_arguments(text, opening)
-    return elements != [""] and len(elements) <= BOUNDED_ITERATION_LIMIT
+    return len(split_arguments(text, opening)) <= BOUNDED_ITERATION_LIMIT
 
 
 def innermost_open_bracket(text: str) -> int:
@@ -164,7 +162,7 @@ def assignment(code: str) -> set[str]:
     Empty for `this.total = 1` and `seen[id] = x`, which change something that outlives the iteration,
     and for `rest = rest.next`, which carries the previous iteration's value along."""
     match = ASSIGNMENT_RE.match(code)
-    if not match or CONSTANT_VALUE_RE.match(match["value"]):
+    if not match:
         return set()
     names = match["names"].strip()
     declared = DECLARATION_KEYWORDS_RE.sub("", names)

@@ -310,7 +310,7 @@ def element_names(params: str, method: str) -> list[str]:
     return names if re.search(r"[{\[]", params) else names[: 3 if method in ACCUMULATOR_METHODS else 2]
 
 
-def callback_loops(code: str, indent: int, enclosing: list[TextLoop], chain: "Chain | None") -> list[TextLoop]:
+def callback_loops(code: str, indent: int, enclosing: list[TextLoop], chain: "Chain") -> list[TextLoop]:
     """Every callback on the line, left to right: `users.filter(isActive).map(u => orders.some(...))` has three."""
     opens_statement = STATEMENT_RE.match(code) and code.count("(") == code.count(")")
     calls = {call.start(): call for call in BLOCK_LOOP_RE.finditer(code) if not (opens_statement and call.end() == len(code))}
@@ -320,7 +320,7 @@ def callback_loops(code: str, indent: int, enclosing: list[TextLoop], chain: "Ch
         method = next(filter(None, call.groups()), "")
         params = CALLBACK_PARAMS_RE.match(code, call.end())
         names = element_names(next(filter(None, params.groups()), ""), method) if params else []
-        receiver = receiver_expression(chain.head + code[:start] if chain and code.startswith(".") else code[:start])
+        receiver = receiver_expression(chain.head + code[:start] if code.startswith(".") else code[:start])
         outer = enclosing + [loop for loop in loops if loop.covers(start)]
         fixed = is_constant_name(collection_name(receiver)) or is_small_literal(receiver)
         loops.append(
@@ -334,7 +334,7 @@ def callback_loops(code: str, indent: int, enclosing: list[TextLoop], chain: "Ch
                 body=callback_body(code, call),
                 method=method,
                 accumulator=names[0] if names and method in ACCUMULATOR_METHODS else "",
-                repeats_pass=bool(chain and chain.looped and code.startswith(".")),
+                repeats_pass=chain.looped and code.startswith("."),
             )
         )
     return loops
@@ -485,7 +485,7 @@ def line_findings(
     awaited = AWAIT_RE.search(FOR_AWAIT_RE.sub(lambda m: " " * len(m.group()), code))
     if awaited and not single_shot:
         waiting = loops_at(awaited.start())
-        if loop_depth(waiting) and is_per_item(waiting) and is_sequential_await(code, waiting, function):
+        if is_per_item(waiting) and is_sequential_await(code, waiting, function):
             found.append(("await-in-loop", loop_depth(waiting)))
     for kind, pattern in context.per_iteration:
         match = pattern.search(code)
@@ -621,7 +621,7 @@ def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
     findings: list[Finding] = []
     loops: list[TextLoop] = []
     functions: list[FunctionFrame] = []
-    chains: list[Chain] = []
+    chains = [Chain(-1, "")]
     context = file_context(lines, suffix)
     declared: dict[str, bool] = {}
     previous = ""
@@ -642,24 +642,25 @@ def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
         for _, collection, linear in collection_declarations(code):  # complexity: ignore (matches on one line)
             declared[collection] = linear
 
-        chain = chains[-1] if chains else None
+        chain = chains[-1]
         opened = keyword_loop(code, indent, loops)
         line_loops = [opened] if opened else []
         if suffix not in CPP_SUFFIXES:
             line_loops += callback_loops(code, indent, loops, chain)
         for loop in line_loops:
             loop.first_line = number
-        found = line_findings(code, loops, line_loops, context, declared, function) if loops or line_loops else []
+        found = []
         if loops or line_loops:
+            found += line_findings(code, loops, line_loops, context, declared, function)
             found += repeated_work(code, loops, line_loops, context, lines)
         found += function_findings(code, loops, functions, context, lines)
         if context.full_filter and calls.keeps_only_first(code, *context.full_filter):
             found.append(("full-scan-for-first", loop_depth(loops) + 1))
-        if suffix in calls.JS_SUFFIXES and calls.LOCALE_COMPARATOR_RE.search(code):
+        if calls.LOCALE_COMPARATOR_RE.search(code):
             found.append(("construct-in-loop", loop_depth(loops) + 1))
         if suffix in calls.JSX_SUFFIXES and (nested_component or calls.churns_identity(code, previous)):
             found.append(("render-identity-churn", 1))
-        if suffix in CPP_SUFFIXES and calls.CPP_COPIED_ELEMENT_RE.search(code):
+        if calls.CPP_COPIED_ELEMENT_RE.search(code):
             found.append(("deep-copy-in-loop", loop_depth(loops) + 1))
         if keeps_top_k(code):
             found.append(("full-sort-for-top-k", loop_depth(loops) + 1))
@@ -669,9 +670,9 @@ def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
 
         if loops:
             loops[-1].fresh |= assignment(code)
-        if chain and line_loops:
+        if line_loops:
             chain.looped = True
-        loops += [loop for loop in line_loops if loop.keyword or loop.body[1] == len(code)]
+        loops += [loop for loop in line_loops if loop.body[1] == len(code)]
         previous = code
 
     return findings

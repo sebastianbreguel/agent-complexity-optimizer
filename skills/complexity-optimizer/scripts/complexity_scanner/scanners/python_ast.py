@@ -79,7 +79,7 @@ CLIENT_RECEIVER_HINTS = {
 # as a word inside names (`base_query_strategy`, `generic_objects`) they say nothing about I/O.
 EXACT_CLIENT_RECEIVERS = {"query", "objects"}
 CONSTANT_TIME_CONSTRUCTORS = {"set", "frozenset", "dict", "Counter", "defaultdict", "OrderedDict", "range"}
-CONSTANT_TIME_METHODS = {"keys"}
+CONSTANT_TIME_METHODS = {"keys", "union", "intersection", "difference", "symmetric_difference"}
 STRING_RETURNING_CALLS = {"str", "lower", "upper", "strip", "join"}
 CONSTANT_TIME_TYPES = {
     "set",
@@ -512,7 +512,7 @@ class PythonVisitor(ast.NodeVisitor):
             own = fresh | self.open_targets()
             if len(node.args) == 1 and not isinstance(node.args[0], (ast.Name, ast.BinOp)):
                 size = node.args[0]  # `range(len(row))`, `range(row.shape[0])`, `range(lengths[i])`; `range(i)` is pairwise
-                measured = size.args[0] if isinstance(size, ast.Call) and call_name(size.func) == "len" and size.args else size
+                measured = size.args[0] if isinstance(size, ast.Call) and call_name(size.func) == "len" else size
                 return self.is_derived(measured) or self.holds_iteration_data(measured)
             return len(node.args) > 1 and all(names_in(bound) & own for bound in node.args[:2])
         return root_name(node) in fresh or (isinstance(node, ast.Subscript) and bool(names_in(node.slice) & fresh))
@@ -568,7 +568,7 @@ class PythonVisitor(ast.NodeVisitor):
         outer_compiled = self.compiled
         self.compiled = outer_compiled or element_loops.is_compiled(node)
         self.scopes.append(node.name)
-        if self.facts.recursive_parameters and not (self.memoized or has_cache_decorator(node)):
+        if self.facts.recursive_parameters and not has_cache_decorator(node):
             repeated = calls.repeats_subproblems(node)
             if repeated is not None:
                 self.add(repeated, "exponential-recursion")
@@ -639,7 +639,7 @@ class PythonVisitor(ast.NodeVisitor):
             follows_outer_loop = bool(self.loops) and isinstance(node, ast.While) and self.is_advancing_pointer(node)
         counts = not (retry or bounded or follows_outer_loop)
         batched = any(is_batch_name(name) for name in targets) or iterates_batches(iterable)
-        crossed = counts and crosses_collections(iterable)
+        crossed = crosses_collections(iterable)
         if counts and (self.depth or crossed):
             self.add(node, "nested-loop", self.depth + 1 + crossed)
         if isinstance(iterable, ast.Call) and call_name(iterable.func) in ROW_ITERATORS:
@@ -705,13 +705,16 @@ class PythonVisitor(ast.NodeVisitor):
         if any(isinstance(t, ast.Subscript) or (isinstance(t, ast.Name) and t.id in self.global_names) for t in node.targets):
             self.stored_for_reuse.add(node.value)
         names = {t.id for t in node.targets if isinstance(t, ast.Name)}
-        if self.depth and len(node.targets) == 1:
+        if self.depth:
             target = node.targets[0]
-            if (isinstance(target, (ast.Name, ast.Attribute)) and rebuilds_itself(target, node.value)) or appends_row(target):
+            innermost = self.loops[-1]
+            # `cells = row.cells` above, or the loop's own `row.cells`: what it holds belongs to this iteration.
+            restarted = root_name(target) in innermost.fresh | innermost.targets
+            if (rebuilds_itself(target, node.value) and not restarted) or appends_row(target):
                 self.add(node, "quadratic-accumulation")
             elif self.rebuilds_set(target, node.value):
                 self.add(node, "invariant-work-in-loop", self.depth + 1)
-            elif drops_first_elements(target, node.value) and not self.is_derived(target) and not names & self.loops[-1].fresh:
+            elif drops_first_elements(target, node.value) and not restarted:
                 self.add(node, "list-shift-in-loop")
         if self.loops and self.is_derived(node.value):
             # `row = matrix[i]`, `batch = items[i:i + size]`: walking it later is part of this iteration.
@@ -888,7 +891,7 @@ class PythonVisitor(ast.NodeVisitor):
             return False
         if name in ROW_WRITES:
             return isinstance(receiver, ast.Name) and not node.args
-        return name in RELATION_QUERIES and isinstance(receiver, ast.Attribute) and bool(node.keywords) and not node.args
+        return name in RELATION_QUERIES and isinstance(receiver, ast.Attribute) and bool(node.keywords)
 
     def check_repeated_result(self, node: ast.Call) -> None:
         """Calls that give the same result, or an equivalent object, on every iteration."""
@@ -935,12 +938,12 @@ class PythonVisitor(ast.NodeVisitor):
             self.add(node, "scalar-sync-in-loop")
 
 
-def rebuilds_itself(target: ast.Name | ast.Attribute, value: ast.expr) -> bool:
+def rebuilds_itself(target: ast.expr, value: ast.expr) -> bool:
     """`x = x + [..]`, `s = s | {y}`, `x = [*x, y]`, `x = {**x, k: v}`, `df = pd.concat([df, row])`, `a = np.append(a, v)`."""
     grown = ast.unparse(target)
 
     def is_self(node: ast.AST) -> bool:
-        return isinstance(node, (ast.Name, ast.Attribute)) and ast.unparse(node) == grown
+        return ast.unparse(node) == grown
 
     if isinstance(value, ast.BinOp) and isinstance(value.op, (ast.Add, ast.BitOr)) and is_self(value.left):
         return isinstance(value.right, (ast.List, ast.ListComp, ast.Tuple, ast.Set, ast.SetComp, ast.Dict, ast.DictComp))
@@ -969,8 +972,7 @@ def appends_row(target: ast.AST) -> bool:
 def drops_first_elements(target: ast.AST, value: ast.AST) -> bool:
     """`xs = xs[1:]` copies everything that is left; `ids = ids[5000:]` drops a batch."""
     return (
-        isinstance(target, (ast.Name, ast.Attribute))
-        and isinstance(value, ast.Subscript)
+        isinstance(value, ast.Subscript)
         and isinstance(value.slice, ast.Slice)
         and isinstance(value.slice.lower, ast.Constant)
         and isinstance(value.slice.lower.value, int)  # `df["2024-01-01":]` slices by label
@@ -983,15 +985,12 @@ def drops_first_elements(target: ast.AST, value: ast.AST) -> bool:
 
 def joins_by_adding(node: ast.Call, name: str) -> bool:
     """`sum(lists, [])` and `reduce(lambda a, b: a + b, lists, [])`: each addition copies the result so far."""
-
-    def is_collection(value: ast.AST) -> bool:
-        return isinstance(value, (ast.List, ast.Tuple)) and not value.elts
-
+    collections = (ast.List, ast.Tuple)
     if name == "sum" and isinstance(node.func, ast.Name):
-        return any(map(is_collection, [*node.args[1:2], *(kw.value for kw in node.keywords if kw.arg == "start")]))
-    if name == "reduce" and len(node.args) == 3 and is_collection(node.args[2]):
+        return any(isinstance(start, collections) for start in [*node.args[1:], *(keyword.value for keyword in node.keywords)])
+    if name == "reduce" and len(node.args) == 3 and isinstance(node.args[2], collections):
         combine = node.args[0]
-        adds = isinstance(combine, ast.Lambda) and isinstance(combine.body, ast.BinOp) and isinstance(combine.body.op, ast.Add)
+        adds = isinstance(combine, ast.Lambda) and isinstance(combine.body, ast.BinOp)
         return adds or called_name(combine) in {"add", "concat"}
     return False
 
@@ -1001,7 +1000,7 @@ def is_query_call(node: ast.Call, name: str) -> bool:
     if lowered in IO_CALL_NAMES:
         return True
     receiver = receiver_name(node.func)
-    words = [word for word in name_tokens(receiver) if not word.isdigit()]
+    words = name_tokens(receiver)
     names_client = receiver in EXACT_CLIENT_RECEIVERS
     if lowered in STRONG_QUERY_NAMES:
         return names_client or bool(CLIENT_RECEIVER_HINTS & {*words, receiver.lower()}) or (bool(node.args) and is_string_literal(node.args[0]))
