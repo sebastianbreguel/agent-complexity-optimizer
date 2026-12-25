@@ -9,9 +9,9 @@ All of them were found and measured with the skill's perf scout mode, bundled in
 | [workflow.md](../skills/complexity-optimizer/references/perf-scout/workflow.md) | Gate the repo, find the hot path, match the playbook, filter, prove and hand off |
 | [patterns.md](../skills/complexity-optimizer/references/perf-scout/patterns.md) and [general.md](../skills/complexity-optimizer/references/perf-scout/general.md) | Patterns proven in merged PRs, and well-known leads per language |
 | [measure.md](../skills/complexity-optimizer/references/perf-scout/measure.md) | Interleaved pairs, p50/p80/p95, peak RSS, macOS and Linux, same output |
-| [scripts/perf-scout/](../skills/complexity-optimizer/scripts/perf-scout/) | `bench_pairs.py`, `summarize.py`, `docker_bench.sh` and semgrep rules for the playbook |
+| [scripts/perf-scout/](../skills/complexity-optimizer/scripts/perf-scout/) | `bench_pairs.py`, `summarize.py`, `docker_bench.sh` |
 
-**These results are not scanner detections.** Nobody has yet checked whether `analyze_complexity.py` flags the code each PR changed. That check is the first step of the [evaluation dataset](evaluation.md).
+**These results were found by profiling, not by the linter.** Run on the code before each PR, the linter now flags the pattern that two of them fixed (fast_hdbscan#108 and hdbscan#762). Its rules were written after those PRs, so that is a regression check, not a prediction. How it does on other PRs: [evaluation](evaluation.md).
 
 ## Selected results
 
@@ -36,16 +36,16 @@ Every number comes from the PR's own description. Each PR lists its harness, mac
 
 ## What the results have in common
 
-| Pattern | PRs | Scanner rule that covers the shape |
+| Pattern | PRs | Linter rule |
 |---|---|---|
-| Repeated scan of the same collection inside a loop | fast_hdbscan#108 | `nested-loop`, `repeated-scan` |
+| Repeated scan of the same collection inside a loop | fast_hdbscan#108 | `mask-scan-in-loop` flags it |
 | Per-element overhead in an interpreted loop | hdbscan#764, clickhouse-connect#1207 | none yet: the fix moves the loop to compiled code |
-| Large temporary copies | hdbscan#762 | none yet |
+| Large temporary copies | hdbscan#762 | `stack-to-reduce` flags it |
 | Work done twice per operation | bend#2203 | none yet |
-| Work that waits when it could overlap | Mole#2073 | `await-in-loop` covers the JS/TS version only |
-| Repeated one-time setup | datamapplot#233 | none yet |
+| Work that waits when it could overlap | Mole#2073 | none for shell; `await-in-loop` covers Python and JS/TS |
+| Repeated one-time setup | datamapplot#233 | `jit-without-cache` covers the shape, but misses this PR |
 
-The right column says which rule targets that shape. It does not say the rule fires on that PR's code.
+"Flags it" was checked with `scripts/evaluate_prs.py` on the code before the PR.
 
 ## How the PR count is measured
 
