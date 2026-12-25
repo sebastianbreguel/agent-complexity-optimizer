@@ -10,8 +10,11 @@
  * This installer handles: Cursor, Windsurf, Copilot, Gemini CLI,
  * Cline/Roo, Aider, OpenCode, Continue.dev, Amazon Q, Zed AI.
  * It also installs to Codex/Claude as a fallback if detected.
+ *
+ * `lint [path]` runs the linter instead, without installing anything.
  */
 
+const { spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -246,7 +249,17 @@ const AGENTS = [
   },
 ];
 
+// `npx agent-complexity-optimizer lint [path] [options]`: run the linter without installing anything.
+function lint(args) {
+  const format = args.includes("--format") ? [] : ["--format", "lines"];
+  const python = process.platform === "win32" ? "python" : "python3";
+  const result = spawnSync(python, [analyzerScript, ...args, ...format], { stdio: "inherit" });
+  if (result.error) fail(`Cannot run ${python}: ${result.error.message}. The linter needs Python 3.10 or newer.`);
+  process.exit(result.status === null ? 1 : result.status);
+}
+
 function main() {
+  if (process.argv[2] === "lint") lint(process.argv.slice(3));
   if (!fs.existsSync(analyzerScript)) {
     fail(`Cannot find bundled scanner at ${analyzerScript}`);
   }

@@ -14,7 +14,18 @@
 
 An open-source performance toolkit for AI coding agents. It is built on the method behind 283 merged pull requests across 27 open-source projects, including XGBoost, clickhouse-connect, UMAP and HDBSCAN ([how that is counted](docs/real-world-optimizations.md#how-the-pr-count-is-measured)).
 
-It finds inefficient algorithms and bottlenecks (O(n^2) loops, N+1 queries, sequential awaits, collections copied on every iteration), ranks the functions most likely to be slow, and helps your agent confirm each lead with profilers and growth benchmarks before touching code.
+Two parts, one path:
+
+```text
+ LINTER (seconds, no setup)          SKILL (your agent)
+ npx agent-complexity-optimizer lint
+ ┌──────────────┐   leads   ┌─────────┐   ┌───────┐   ┌─────┐   ┌───────┐
+ │ 22 rules,    │ ────────> │ profile │ ─>│ match │ ─>│ fix │ ─>│ prove │
+ │ 11 languages │           └─────────┘   └───────┘   └─────┘   └───────┘
+ └──────────────┘            is it hot?   which one?   safely    old vs new
+```
+
+The linter finds known slow patterns. Most real slowdowns match no pattern ([measured on 300 merged PRs](docs/evaluation.md)), so the skill makes your agent profile before it touches code.
 
 Works as a skill/plugin for **13 AI coding agents**, including OpenAI Codex, Claude Code and Cursor, or standalone via a dependency-free Python CLI.
 
@@ -62,26 +73,26 @@ The scanner produces (trimmed):
 ```
 # Complexity Hotspots
 
-**Density: 25.8 points per 1,000 lines** · 2 files, 21 lines scanned · 4 findings
+**Density: 23.8 points per 1,000 lines** · 2 files, 21 lines scanned · 4 findings
 
 ## Top functions
 
 | # | Function          | Location        | Score | Findings               |
 |---|-------------------|-----------------|-------|------------------------|
-| 1 | `find_duplicates` | `example.py:4`  | 10.0  | nested-loop            |
+| 1 | `find_duplicates` | `example.py:4`  | 8.0   | nested-loop            |
 | 2 | `get_user_orders` | `example.py:12` | 8.0   | io-or-query-in-loop    |
 | 3 | `notifyAll`       | `notify.ts:3`   | 4.2   | await-in-loop          |
 | 4 | `indexById`       | `notify.ts:8`   | 3.6   | quadratic-accumulation |
 
 ## Findings
 
-### 1. HIGH nested-loop · `example.py:4` · `find_duplicates`
+### 1. HIGH io-or-query-in-loop · `example.py:12` · `get_user_orders`
 
-    for u in users:                          # O(n*m) nested scan
+    order = db.query(f"SELECT * FROM orders WHERE user_id = {uid}")  # N+1
 
-- Finding: Loop over an independent collection inside another loop: O(n*m) or worse.
-- Suggestion: Index the inner collection once (map/set/grouping), or use sort + two pointers / sweep line for pairwise work.
-- score 10.0 · confidence high · loop depth 2
+- Finding: Database/API call inside a loop (possible N+1).
+- Suggestion: Batch or preload (bulk fetch by IDs, join, dataloader) while preserving auth, filters, ordering, and error handling.
+- score 8.0 · confidence high · loop depth 1
 ...
 ```
 
@@ -104,25 +115,18 @@ Merged pull requests by the maintainer that use the method this skill teaches. E
 | Bend | `Map.set` updates in one walk of the trie | −34% time, −28% peak RSS (320k updates, Linux VM) | [#2203](https://github.com/bendlang/bend/pull/2203) |
 | Mole | Start each Gatekeeper check as soon as its app is planned | −19.8% time (one Mac, 17 apps) | [#2073](https://github.com/tw93/Mole/pull/2073) |
 
-All seven were found and measured with the skill's [perf scout mode](skills/complexity-optimizer/references/perf-scout/workflow.md): gate the repo, profile a realistic workload, match the hot path to a [pattern playbook](skills/complexity-optimizer/references/perf-scout/patterns.md), and prove the fix with interleaved base/branch runs ([protocol](skills/complexity-optimizer/references/perf-scout/measure.md)). These results are not claimed as scanner detections: checking which of them the scanner flags is the first step of the [evaluation dataset](docs/evaluation.md).
+All seven were found and measured with the skill's [perf scout mode](skills/complexity-optimizer/references/perf-scout/workflow.md): gate the repo, profile a realistic workload, match the hot path to a [pattern playbook](skills/complexity-optimizer/references/perf-scout/patterns.md), and prove the fix with interleaved base/branch runs ([protocol](skills/complexity-optimizer/references/perf-scout/measure.md)). They were found by profiling; the linter flags two of the seven today ([details](docs/real-world-optimizations.md#what-the-results-have-in-common)).
 
 ## What It Detects
 
-| Pattern | Severity | Example |
-|---------|----------|---------|
-| `io-or-query-in-loop` | High | `db.query()`, `repo.findOne()`, `fetch()` per element (N+1) |
-| `await-in-loop` | High | `for (const u of users) await send(u)`, independent calls run one by one |
-| `quadratic-accumulation` | High | `reduce((acc, x) => ({...acc, ...}))`, `all = all.concat(page)`, `df = pd.concat([df, row])` |
-| `nested-loop` | High | `for a in A: for b in B` over independent collections, O(n*m) |
-| `sort-in-loop` | High | Re-sorting a growing list every iteration |
-| `string-concat-in-loop` | Medium | `s += piece` in Java, Kotlin, C#, Go (immutable strings) |
-| `list-shift-in-loop` | Medium | `pop(0)`, `shift()`, `remove(0)` inside a loop |
-| `dataframe-row-loop` | Medium | `df.iterrows()`, `df.apply(f, axis=1)` |
-| `membership-in-loop` | Medium | `x in list`, `.includes()`, `.contains()`, `.index()` inside a loop |
-| `deep-copy-in-loop` | Medium | `deepcopy`, `JSON.parse(JSON.stringify(x))` per element |
-| `repeated-scan` | Medium | `filter()` / `map()` builtins re-run per iteration (Python) |
-| `regex-compile-in-loop` | Medium | `new RegExp()`, `Pattern.compile()`, `regexp.MustCompile()` per element |
-| `render-derived-work` | Medium | `.filter()` / `.sort()` in a React component body without `useMemo` |
+Every rule has a before/after example, a fix and what to check first, in [docs/rules.md](docs/rules.md) or offline with `--explain RULE`.
+
+| Languages | What the linter reads | Rules tested there |
+|-----------|-----------------------|--------------------|
+| Python, Cython | The syntax tree | N+1 queries, sequential awaits, copies per iteration, nested loops, sorting or shifting in loops, row-by-row pandas, whole-array masks per key, full sort for top k, sparse conversions, numba kernels compiled per call or without a cache |
+| JavaScript, TypeScript, React | Line heuristics | N+1 queries, sequential awaits, spread accumulation, `.includes` / `.find` per item, deep copies, regex per item, work redone on render |
+| Go, Java, Kotlin, C#, Ruby, Rust | Line heuristics | Nested loops, string building, linear lookups, front removal, regex per item (varies per language) |
+| Shell | Line heuristics | A process or subshell per item |
 
 Precision work so leads stay trustworthy on real repos:
 
@@ -165,13 +169,16 @@ cp -R skills/complexity-optimizer/scripts/. <your-repo>/.github/complexity-optim
 
 ### Standalone (no agent needed)
 
-Python 3.10+, no dependencies:
+Python 3.10+, no dependencies. From a clone:
 
 ```bash
 python3 skills/complexity-optimizer/scripts/analyze_complexity.py /path/to/repo                  # markdown report
 python3 skills/complexity-optimizer/scripts/analyze_complexity.py /path/to/repo --format json    # for tools
-python3 skills/complexity-optimizer/scripts/analyze_complexity.py /path/to/repo --changed main   # only the diff vs main
+python3 skills/complexity-optimizer/scripts/analyze_complexity.py /path/to/repo --changed main   # only files changed vs main
+python3 skills/complexity-optimizer/scripts/analyze_complexity.py --explain mask-scan-in-loop    # example, fix, what to check
 ```
+
+Or through npm (from the next release): `npx agent-complexity-optimizer lint /path/to/repo`, which prints one `path:line: severity rule message` per finding and takes the same flags.
 
 ## Supported Agents
 
@@ -221,7 +228,7 @@ Reports are read-only by default. To apply a fix:
 Implement the lowest-risk optimization from the report, run the tests, and benchmark before vs after.
 ```
 
-The skill follows a doctor workflow: scan, triage each hotspot (how big does n get, how often does it run, is the fix safe), check the language and domain guides for what static analysis can't see, confirm with a profiler or a growth benchmark, then report. The guides cover good and bad practices for [Python, JavaScript/TypeScript, React, Go, JVM, C#, Ruby, Rust](skills/complexity-optimizer/references/languages/), [SQL/ORMs, data pipelines, and CI pipelines](skills/complexity-optimizer/references/domains/), plus [how to measure](skills/complexity-optimizer/references/measuring.md).
+The skill follows five steps, each with its own done condition: lint, profile, match, fix, prove. The guides cover good and bad practices for [Python, JavaScript/TypeScript, React, Go, JVM, C#, Ruby, Rust](skills/complexity-optimizer/references/languages/), [SQL/ORMs, data pipelines, and CI pipelines](skills/complexity-optimizer/references/domains/), plus [how to measure](skills/complexity-optimizer/references/measuring.md).
 
 ### Measure the growth order
 
@@ -294,7 +301,7 @@ The [original project](https://github.com/Kappaemme-git/codex-complexity-optimiz
 - **Universal installer** — auto-detects agents and writes native config formats
 - **Claude Code marketplace** — first-class plugin support
 - **Ranked hotspots** — findings scored by pattern, loop depth and confidence, grouped by function, with a density that tracks progress
-- **More patterns** — sequential awaits, quadratic accumulation, string building, front removal, pandas row loops, deep copies, regex compiles
+- **More patterns** — [22 rules](docs/rules.md), including array, numba, Cython and shell patterns taken from merged PRs
 - **Precision on real code** — Python AST data-flow hints, type and naming heuristics, `.gitignore`/test/generated filtering
 - **Diff and CI modes** — `--changed`, baselines, `--fail-on`
 - **Measurement** — `measure_growth.py` (time and memory exponents with confidence intervals), profiling and benchmarking guides per language
@@ -302,9 +309,9 @@ The [original project](https://github.com/Kappaemme-git/codex-complexity-optimiz
 - **A labeled rule corpus** — per-rule precision/recall to keep improving the scanner
 - **Perf scout mode** — the workflow, pattern playbook, measurement protocol and benchmark kit behind the [real-world optimizations](docs/real-world-optimizations.md)
 
-## Evaluation dataset
+## Evaluation
 
-Planned: turn merged performance PRs into before/after cases, then measure detection rate, precision, fix rate, correctness, speedup, token cost and time to fix, for agents with and without this skill. Nothing is measured yet. Design: [docs/evaluation.md](docs/evaluation.md).
+On 97 merged performance PRs by other authors, held out while writing the rules, the linter flags changed code in 14 and explains 9, at 3.4 findings per 1,000 lines. On the maintainer's own 110 PRs, where the new rules come from, it explains 37. Agents with and without the skill are not compared yet. Method and caveats: [docs/evaluation.md](docs/evaluation.md).
 
 ## Roadmap
 

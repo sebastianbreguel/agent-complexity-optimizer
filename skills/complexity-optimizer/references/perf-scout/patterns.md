@@ -93,7 +93,7 @@ Each pattern: the **signature** to grep or spot in a profile, how to **confirm**
 ## M. Read-ahead that gives bytes back
 
 - Signature: a reader fetches a big block to find a line or record, then returns the extra bytes with a backward `lseek`, gated on `fstat` (`S_ISREG`, `st_size > 0`).
-- Confirm: the hot site is one `read` syscall per line or record; strace or a syscall counter shows it. `semgrep.yml` rule `M-lseek-give-back` flags the seek-back for review; it does not prove data loss.
+- Confirm: the hot site is one `read` syscall per line or record; strace or a syscall counter shows it. Grep for `lseek` with a negative offset and `SEEK_CUR` to find the seek-back.
 - Fix: keep the extra bytes in a buffer owned by the handle and serve the next read from it, whenever the reader can receive streams without guaranteed seek (pipes, stdin, pseudo-files). Pipes and stdin get faster too.
 - Examples: bend #2157 (closed: seek-back lost data when `lseek` failed on a regular-looking pseudo-file, and ran 0.91x on pipes), replaced by the maintainer's #2178 (per-handle buffer, ~46x on pipes per his comment).
 - Trap: before measuring, add a regression test that reads several times in a row from a file, a pipe and stdin and proves no byte is lost, including when seek fails; it goes red on the seek-back version.

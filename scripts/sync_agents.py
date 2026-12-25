@@ -62,6 +62,7 @@ Quality bar: a better algorithm or data structure (Set/Map index, bulk query, bo
 ```bash
 python3 {tools_dir}/analyze_complexity.py . --format markdown   # hotspots ranked by function
 python3 {tools_dir}/analyze_complexity.py . --changed main      # only files changed vs main
+python3 {tools_dir}/analyze_complexity.py --explain RULE        # before/after example, fix, what to check first
 python3 {tools_dir}/measure_growth.py "python3 bench.py {{n}}"  # measured growth exponent with a confidence interval
 python3 {tools_dir}/verdicts.py add ~/.complexity-optimizer/verdicts/<repo>.jsonl "<path>::<function>::<kind>" confirmed
 ```
@@ -82,6 +83,7 @@ All steps required: prove behavior with tests; profile first and work only on fu
 ## Common Transforms
 
 - Nested lookup -> map/set index: O(a*b) -> O(a+b)
+- Whole-array mask per key (`arr[keys == key]` in a loop) -> group the rows once
 - Query/API call per item -> bulk fetch, eager load, batch endpoint
 - Sequential awaits -> Promise.all / asyncio.gather with a concurrency limit
 - Spread / concat / pd.concat accumulation -> mutate one accumulator: O(n^2) -> O(n)
@@ -142,9 +144,7 @@ def generate() -> dict[Path, str]:
 
     # Full-body targets: the Codex skill is a verbatim copy (scanner ships alongside it),
     # the Claude fallback command gets the scanner path rewritten to its install location.
-    files[ROOT / "agents/codex/SKILL.md"] = source.replace(
-        "Use when asked to scan files,", "Use when Codex is asked to scan many files,", 1
-    )
+    files[ROOT / "agents/codex/SKILL.md"] = source
     files[ROOT / "agents/claude/complexity-optimizer.md"] = (
         source.replace("python3 scripts/", f"python3 {CLAUDE_TOOLS_DIR}/")
         .replace("`scripts/", f"`{CLAUDE_TOOLS_DIR}/")

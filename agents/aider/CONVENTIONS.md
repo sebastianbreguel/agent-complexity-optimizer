@@ -13,6 +13,7 @@ Quality bar: a better algorithm or data structure (Set/Map index, bulk query, bo
 ```bash
 python3 ~/.aider/complexity-optimizer/analyze_complexity.py . --format markdown   # hotspots ranked by function
 python3 ~/.aider/complexity-optimizer/analyze_complexity.py . --changed main      # only files changed vs main
+python3 ~/.aider/complexity-optimizer/analyze_complexity.py --explain RULE        # before/after example, fix, what to check first
 python3 ~/.aider/complexity-optimizer/measure_growth.py "python3 bench.py {n}"  # measured growth exponent with a confidence interval
 python3 ~/.aider/complexity-optimizer/verdicts.py add ~/.complexity-optimizer/verdicts/<repo>.jsonl "<path>::<function>::<kind>" confirmed
 ```
@@ -33,6 +34,7 @@ All steps required: prove behavior with tests; profile first and work only on fu
 ## Common Transforms
 
 - Nested lookup -> map/set index: O(a*b) -> O(a+b)
+- Whole-array mask per key (`arr[keys == key]` in a loop) -> group the rows once
 - Query/API call per item -> bulk fetch, eager load, batch endpoint
 - Sequential awaits -> Promise.all / asyncio.gather with a concurrency limit
 - Spread / concat / pd.concat accumulation -> mutate one accumulator: O(n^2) -> O(n)
