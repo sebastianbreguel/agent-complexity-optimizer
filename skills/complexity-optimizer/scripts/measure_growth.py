@@ -13,6 +13,8 @@ Usage:
 Pick sizes so the largest run takes a second or more and the smallest does well over 50 ms of real work.
 """
 
+from __future__ import annotations
+
 import argparse
 import math
 import os

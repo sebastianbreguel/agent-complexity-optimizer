@@ -82,3 +82,13 @@ for more, see the web
 EOF
   name=$(basename "$1")
 }
+
+for file in *.log; do
+  echo "$file"
+done \
+  | sort
+name=$(basename "$1")
+for file in *.log; do
+  echo "$file"
+done #every log
+name=$(basename "$1")

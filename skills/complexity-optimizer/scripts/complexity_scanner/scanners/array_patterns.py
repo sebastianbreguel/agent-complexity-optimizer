@@ -82,7 +82,7 @@ def looks_up_parameter(node: ast.AST, parameters: set[str]) -> bool:
 
 def tests_equality(node: ast.Call, mask: ast.AST) -> bool:
     """`np.all(row == target)` asks whether two arrays are equal; `np.all(points == row, axis=1)` or `.all(1)` searches the array."""
-    return called_name(node) == "all" and isinstance(mask, ast.Compare) and not axis_of(node, "") and node.args in ([], [mask])
+    return called_name(node) == "all" and isinstance(mask, ast.Compare) and not axis_of(node, "")
 
 
 def mask_operand(node: ast.Call) -> ast.AST | None:
@@ -141,7 +141,10 @@ def sorts_everything(node: ast.AST) -> bool:
 
 
 def axis_of(node: ast.Call, default: str) -> str:
-    return next((ast.unparse(keyword.value) for keyword in node.keywords if keyword.arg == "axis"), default)
+    """The axis of `np.all(x, 1)`, `x.all(1)` or `x.all(axis=1)`; torch spells it `dim`."""
+    positional = node.args[1:2] if is_array_module_call(node, {called_name(node)}) else node.args[:1]
+    named = [keyword.value for keyword in node.keywords if keyword.arg in ("axis", "dim")]
+    return next(map(ast.unparse, named + positional), default)
 
 
 def stacks_to_reduce(node: ast.Call) -> bool:

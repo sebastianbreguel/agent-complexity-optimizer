@@ -265,3 +265,18 @@ class Tree:
     def walk(tree, node):
         for child in tree[tree["parent"] == node]:  # expect: mask-scan-in-loop
             Tree.walk(tree, child)
+
+
+def neighbors(distances, k):
+    order = np.argsort(distances, axis=1)  # expect: full-sort-for-top-k
+    return [order[i, :k] for i in range(len(distances))]
+
+
+def rows_present_in_tensor(points, rows):
+    for row in rows:
+        yield (points == row).all(dim=1)  # expect: mask-scan-in-loop
+
+
+def positional_axes(a, b):
+    across = np.stack([a, b]).max(0)  # expect: stack-to-reduce
+    return across, np.stack([a, b], 1).max(axis=0)

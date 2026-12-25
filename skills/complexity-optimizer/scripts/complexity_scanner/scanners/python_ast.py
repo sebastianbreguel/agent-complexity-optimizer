@@ -333,9 +333,9 @@ def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, encl
     values: dict[str, list[ast.AST]] = {}
     stores: Counter[str] = Counter()
     loads: Counter[str] = Counter()
-    top_k_reads: Counter[str] = Counter()
     grown, index_names = set(), set()
-    loop_targets = set().union(*(names_in(node.target) for node in ast.walk(scope) if isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension))))
+    prefix_reads: list[tuple[str, set[str]]] = []  # `ordered[i, :k]` -> ("ordered", {"k"})
+    loop_targets: set[str] = set()
     for node in ast.walk(scope):
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             values.setdefault(node.targets[0].id, []).append(node.value)
@@ -345,11 +345,15 @@ def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, encl
             grown.add(node.value.id)
         elif isinstance(node, ast.Subscript):
             index_names |= names_in(node.slice)
-            one_prefix = not names_in(node.slice) & loop_targets  # one sort serves `[ordered[:k] for k in sizes]`
-            if isinstance(node.value, ast.Name) and isinstance(node.ctx, ast.Load) and one_prefix and arrays.keeps_top_k(node.slice):
-                top_k_reads[node.value.id] += 1
+            if isinstance(node.value, ast.Name) and isinstance(node.ctx, ast.Load) and arrays.keeps_top_k(node.slice):
+                bound = node.slice.elts[-1] if isinstance(node.slice, ast.Tuple) else node.slice
+                prefix_reads.append((node.value.id, names_in(bound)))
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            loop_targets |= names_in(node.target)
         elif isinstance(node, ast.Call) and node.args and arrays.is_array_module_call(node, arrays.MASK_CALLS):
             index_names |= names_in(node.args[0])
+    # One sort serves every size in `[ordered[:k] for k in sizes]`, so those reads are not a top-k.
+    top_k_reads = Counter(name for name, bound in prefix_reads if not bound & loop_targets)
     # Assigned only through plain `name = value`: a loop target or `+=` may hold anything.
     plain = {name: found for name, found in values.items() if stores[name] == len(found)}
     recursive = isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) and calls_itself(scope, enclosing)
