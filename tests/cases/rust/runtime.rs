@@ -23,6 +23,9 @@ async fn offloaded(path: String) {
         std::fs::read_to_string(&path)
     });
     let all = spawn_blocking(move || paths.iter().map(|path| std::fs::read(path)).collect());
+    let sizes = spawn_blocking(move || paths.iter().map(|path| {
+        std::fs::read(path)
+    }));
     std::thread::spawn(|| {
         std::thread::sleep(PAUSE);
     });

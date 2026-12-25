@@ -64,7 +64,7 @@ def test_shell_pair_prints_the_same(path: Path) -> None:
         assert run_shell(path, "before", 1, n).stdout == run_shell(path, "after", 1, n).stdout, f"n = {n}"
 
 
-def test_saved_times_are_of_the_current_pairs() -> None:
+def test_every_pair_has_saved_times_for_its_task_and_size() -> None:
     saved = [(row["rule"], row["task"], row["full"]["n"]) for row in json.loads(RESULTS.read_text(encoding="utf-8"))["results"]]
     assert saved == [(rule, task(path), full_size(path)) for rule, path in PAIRS.items()], "Run: scripts/benchmark_rules.py"
 

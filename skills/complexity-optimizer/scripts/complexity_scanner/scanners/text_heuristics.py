@@ -252,6 +252,8 @@ def strings_and_comments(suffix: str) -> re.Pattern:
     if suffix in calls.JS_SUFFIXES:
         strings.append(REGEX_LITERAL)
     comment = LINE_COMMENTS.get(suffix, r"//(?<!://).*|/\*.*?\*/")  # `https://` opens none
+    if suffix == ".php":
+        comment += r"|#(?!\[).*"  # `#[Route("/")]` is an attribute
     return re.compile("|".join([*strings, comment]))
 
 
