@@ -13,10 +13,10 @@ CIMPORT_RE = re.compile(r"^([ \t]*)(?:from[ \t]+[\w.]+[ \t]+)?cimport\b(?:[^\n(]
 CAST_RE = re.compile(r"(?<=[=(,+\-*/\[ ])<(?![^<>\n]*\b(?:and|or|not|in|is|if|else)\b)[ ]*[A-Za-z_][\w.]*(?:[ ]+[\w.]+)*[ ]*(?:\[(?:[^\[\]=]|\[[^\]\n]*\])*\])?[ ]*\**\??[ ]*>[ ]*(?=[\w(&\"'\[\n-])")
 ADDRESS_OF_RE = re.compile(r"(^[ \t]*|[(,=][ ]*)&(?=[A-Za-z_])", re.MULTILINE)
 FOR_FROM_RE = re.compile(r"\bfor[ ]+(\w+)[ ]+from[ ]+(.+?)[ ]*<=?[ ]*\1[ ]*<=?[ ]*([^:\n]+?)(?:[ ]+by[ ]+[^:\n]+)?:")
-FUNCTION_START_RE = re.compile(r"^([ \t]*)(?:(?:cdef|cpdef)\b(?:\[[^\]\n]*\]|[^\n=(\[])*?|(?:async[ ]+)?def[ ]+)(\w+)[ ]*\(", re.MULTILINE)
+FUNCTION_START_RE = re.compile(r"^([ \t]*)(?:(?:cdef|cpdef)\b(?:[ ]+\([^()\n]*\))?(?:\[[^\]\n]*\]|[^\n=(\[])*?|(?:async[ ]+)?def[ ]+)(\w+)[ ]*\(", re.MULTILINE)
 # What may stand between `)` and the end of a function header.
 FUNCTION_END_RE = re.compile(r"[ \t]*(?:->[^\n]+?)?(?:noexcept|except\b(?:[ ]*[?*+]{1,2})?(?:[ ]*-?(?!(?:noexcept|except|with|nogil)\b)\w[\w.]*(?![\w.]))?|with[ ]+gil|nogil|[ ])*:(?=[ \t]*(?:#[^\n]*)?$|[ ]+\S)", re.MULTILINE)
-BLOCK_RE = re.compile(r"^([ \t]*)(?:ctypedef[ ]+(?:fused|(?:packed[ ]+)?struct|union|enum)\b.*|(?:cdef|cpdef)(?:[ ]+(?:nogil|extern\b.*|(?:packed[ ]+)?struct\b.*|enum\b.*|union\b.*|public[ ]+enum\b.*))?)[ ]*:[ \t]*$")
+BLOCK_RE = re.compile(r"^([ \t]*)(?:ctypedef[ ]+(?:fused|(?:packed[ ]+)?struct|union|enum)\b.*|(?:cdef|cpdef)(?:[ ]+(?:nogil|public|readonly|extern\b.*|(?:packed[ ]+)?struct\b.*|enum\b.*|union\b.*|public[ ]+enum\b.*))?)[ ]*:[ \t]*$")
 CLASS_RE = re.compile(r"^([ \t]*)cdef[ ]+(?:public[ ]+|api[ ]+)*class\b")
 DECLARATION_RE = re.compile(r"^([ \t]*)(?:cdef|cpdef|ctypedef)[ ]+(.*)$")
 OPENING, CLOSING = "([{", ")]}"
@@ -99,12 +99,37 @@ def untype_line(line: str) -> str:
     return indent + "; ".join(assignments)
 
 
+def untype_lines(lines: list[str]) -> list[str]:
+    """Each line as Python. Inside `cdef:` or `cdef extern:`, a line is a declaration without its `cdef`."""
+    untyped = []
+    block_indent: int | None = None
+    open_brackets, dropped = 0, False  # of a declaration that goes on in the next lines
+    for line in lines:
+        text = line.strip()
+        indent = line[: len(line) - len(line.lstrip())]
+        if open_brackets > 0:
+            open_brackets += bracket_balance(text)
+            untyped.append("" if dropped else line)
+            continue
+        if text and block_indent is not None and len(indent) <= block_indent:
+            block_indent = None
+        if block_indent is None or not text or text.startswith("#"):
+            if BLOCK_RE.match(line):
+                block_indent = len(indent)
+            untyped.append(untype_line(line))
+            continue
+        declaration = f"{indent}if True:" if text.endswith(":") else untype_line(f"{indent}cdef {text}")
+        open_brackets, dropped = bracket_balance(text), declaration.strip() == "pass"
+        untyped.append(declaration)
+    return untyped
+
+
 def cython_to_python(text: str) -> str:
     text = CIMPORT_RE.sub(lambda m: m.group(1) + "pass" + "\n" * m.group().count("\n"), text)
     text = CAST_RE.sub(lambda m: "\n" * m.group().count("\n"), text)
     text = FOR_FROM_RE.sub(r"for \1 in range(\2, \3):", text)
     text = untype_functions(ADDRESS_OF_RE.sub(r"\1", text))
-    return "\n".join(untype_line(line) for line in text.split("\n"))
+    return "\n".join(untype_lines(text.split("\n")))
 
 
 def bracket_balance(line: str) -> int:
