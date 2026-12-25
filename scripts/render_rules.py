@@ -33,6 +33,12 @@ LANGUAGES = {
     "csharp": "C#",
     "ruby": "Ruby",
     "rust": "Rust",
+    "php": "PHP",
+    "cpp": "C++",
+    "scala": "Scala",
+    "swift": "Swift",
+    "lua": "Lua",
+    "r": "R",
     "shell": "Shell",
 }
 
