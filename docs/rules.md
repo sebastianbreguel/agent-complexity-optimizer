@@ -10,18 +10,18 @@ Every rule the linter reports, most expensive pattern first. The same text is av
 | [`await-in-loop`](#await-in-loop) | high | Python, TypeScript |
 | [`jit-compile-per-call`](#jit-compile-per-call) | high | Python |
 | [`mask-scan-in-loop`](#mask-scan-in-loop) | high | Python, Cython |
-| [`quadratic-accumulation`](#quadratic-accumulation) | high | Python, TypeScript, Ruby |
+| [`quadratic-accumulation`](#quadratic-accumulation) | high | Python, TypeScript, Ruby, PHP, R |
 | [`prefix-rescan-in-loop`](#prefix-rescan-in-loop) | high | Python |
 | [`sort-in-loop`](#sort-in-loop) | high | Python, TypeScript, Go |
 | [`dataframe-row-loop`](#dataframe-row-loop) | medium | Python |
-| [`list-shift-in-loop`](#list-shift-in-loop) | medium | Python, TypeScript, Java, Rust |
-| [`nested-loop`](#nested-loop) | medium | Python, TypeScript, Go, Java, Kotlin, C#, Ruby, Rust |
+| [`list-shift-in-loop`](#list-shift-in-loop) | medium | Python, TypeScript, Go, Java, C#, Rust, PHP, C++, Swift, Lua |
+| [`nested-loop`](#nested-loop) | medium | Python, Cython, TypeScript, Go, Java, Kotlin, C#, Ruby, Rust, PHP, C++, Scala, Swift, Lua, R |
 | [`process-per-item`](#process-per-item) | medium | Shell |
 | [`sparse-convert-in-loop`](#sparse-convert-in-loop) | medium | Python |
-| [`string-concat-in-loop`](#string-concat-in-loop) | medium | Go, Java, Kotlin, C# |
+| [`string-concat-in-loop`](#string-concat-in-loop) | medium | Python, Go, Java, Kotlin, C# |
 | [`deep-copy-in-loop`](#deep-copy-in-loop) | medium | Python, TypeScript |
-| [`membership-in-loop`](#membership-in-loop) | medium | Python, Cython, TypeScript, Java, C#, Ruby, Rust |
-| [`repeated-scan`](#repeated-scan) | medium | TypeScript, Ruby |
+| [`membership-in-loop`](#membership-in-loop) | medium | Python, Cython, TypeScript, Java, C#, Ruby, Rust, PHP, C++, Swift |
+| [`repeated-scan`](#repeated-scan) | medium | TypeScript, Kotlin, Ruby |
 | [`scalar-sync-in-loop`](#scalar-sync-in-loop) | medium | Python |
 | [`full-sort-for-top-k`](#full-sort-for-top-k) | medium | Python, TypeScript |
 | [`regex-compile-in-loop`](#regex-compile-in-loop) | medium | TypeScript, Go, Java, Rust |

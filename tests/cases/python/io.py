@@ -135,3 +135,10 @@ def flask_sqlalchemy(ids, User):
 
 async def enrich(order):
     return order
+
+
+def receiver_is_named_after_a_client(repositories, generic_objects, addresses):
+    for repository_data in repositories:
+        print(repository_data.get("full_name"))
+    for address in addresses:
+        print(generic_objects.get(address, set()))

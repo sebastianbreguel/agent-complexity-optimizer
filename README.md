@@ -21,7 +21,7 @@ Two parts, one path:
  analyze_complexity.py <repo>
  ┌──────────────┐   leads   ┌─────────┐   ┌───────┐   ┌─────┐   ┌───────┐
  │ 22 rules,    │ ────────> │ profile │ ─>│ match │ ─>│ fix │ ─>│ prove │
- │ 11 languages │           └─────────┘   └───────┘   └─────┘   └───────┘
+ │ 17 languages │           └─────────┘   └───────┘   └─────┘   └───────┘
  └──────────────┘            is it hot?   which one?   safely    old vs new
 ```
 
@@ -125,13 +125,13 @@ Every rule has a before/after example, a fix and what to check first, in [docs/r
 |-----------|-----------------------|--------------------|
 | Python, Cython | The syntax tree | N+1 queries, sequential awaits, copies per iteration, nested loops, sorting or shifting in loops, row-by-row pandas, whole-array masks per key, full sort for top k, sparse conversions, numba kernels compiled per call or without a cache |
 | JavaScript, TypeScript, React | Line heuristics | N+1 queries, sequential awaits, spread accumulation, `.includes` / `.find` per item, deep copies, regex per item, work redone on render |
-| Go, Java, Kotlin, C#, Ruby, Rust | Line heuristics | Nested loops, string building, linear lookups, front removal, regex per item (varies per language) |
+| Go, Java, Kotlin, C#, Ruby, Rust, PHP, C++, Scala, Swift, Lua, R | Line heuristics | Nested loops, string building, linear lookups, front removal, regex per item (varies per language) |
 | Shell | Line heuristics | A process or subshell per item |
 
 Precision work so leads stay trustworthy on real repos:
 
 - **Python is parsed with its AST** (high confidence). It knows that `for cell in row` walks the outer element (not a cross product), that loops over `range(3)` or `UPPER_CASE` constants are bounded, that `seen: set[str]`, `self.cache = {}` or `users_by_id` are O(1) lookups, and that `while` pagination, loops whose element is a chunk/batch/page (`for chunk in chunks`, `range(0, n, batch_size)`) and `return await` inside a loop are not per-element calls. Names are matched by whole tokens, so `entries` is not a retry and `webpage` is not a page.
-- **JavaScript/TypeScript, Java, Kotlin, C#, Go, Ruby, Rust** use line heuristics (low confidence) with the same ideas: strings and comments are blanked out, `Set`/`Map`/`HashSet` declarations are tracked, `repo.find({ where })` is a query and not a loop, and multi-line method chains and signatures are followed. Other listed extensions (PHP, Swift, Scala, Dart, Elixir, ...) get the generic patterns only.
+- **The other languages** use line heuristics (low confidence) with the same ideas: strings and comments are blanked out, `Set`/`Map`/`HashSet` declarations are tracked, `repo.find({ where })` is a query and not a loop, and multi-line method chains and signatures are followed. An inner loop over `order.items`, `labels[order.id]` or a list loaded in the same iteration is not a cross product. Other listed extensions (Dart, Elixir, Zig, ...) get the generic patterns only.
 - **Noise is filtered before ranking:** files ignored by `.gitignore`, tests (opt in with `--include-tests`), and generated or minified files are skipped; migrations, seeds and scripts are ranked lower. Lines can be silenced with `complexity: ignore (reason)`.
 
 ## Install
