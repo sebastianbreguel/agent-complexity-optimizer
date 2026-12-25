@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "skills" / "complexity-optimizer" / "scripts")]
 
-from complexity_scanner.rules import RULES, SEVERITY_ORDER  # noqa: E402
+from complexity_scanner.rules import RULES, ordered_rules  # noqa: E402
 from evaluate_rules import DEFAULT_CASES, load_markers  # noqa: E402
 
 TARGET = ROOT / "docs" / "rules.md"
@@ -35,7 +35,6 @@ LANGUAGES = {
     "rust": "Rust",
     "shell": "Shell",
 }
-FENCES = {"javascript": ("=>", "const "), "go": ("regexp.", ":= range"), "bash": ("basename", "${path"), "java": ("String ",)}
 
 
 def languages_per_rule() -> dict[str, list[str]]:
@@ -46,10 +45,6 @@ def languages_per_rule() -> dict[str, list[str]]:
     return {rule: [label for folder, label in LANGUAGES.items() if folder in folders] for rule, folders in found.items()}
 
 
-def fence(code: str) -> str:
-    return next((language for language, hints in FENCES.items() if any(hint in code for hint in hints)), "python")
-
-
 def pull_request_link(reference: str) -> str:
     repo, number = reference.split("#")
     return f"[{reference}](https://github.com/{repo}/pull/{number})"
@@ -57,7 +52,7 @@ def pull_request_link(reference: str) -> str:
 
 def render() -> str:
     languages = languages_per_rule()
-    names = sorted((n for n in RULES if RULES[n].bad), key=lambda n: (SEVERITY_ORDER[RULES[n].severity], -RULES[n].weight, n))
+    names = [name for name in ordered_rules() if RULES[name].bad]
     lines = [
         "# Rules",
         "",
@@ -72,9 +67,8 @@ def render() -> str:
     ]
     for name in names:
         rule = RULES[name]
-        language = fence(rule.bad + rule.good)
-        lines += ["", f"## {name}", "", rule.message, "", "Before:", "", f"```{language}", rule.bad, "```", ""]
-        lines += ["After:", "", f"```{language}", rule.good, "```", "", f"**Fix.** {rule.suggestion}", "", f"**Check first.** {rule.trap}"]
+        lines += ["", f"## {name}", "", rule.message, "", "Before:", "", f"```{rule.example_language}", rule.bad, "```", ""]
+        lines += ["After:", "", f"```{rule.example_language}", rule.good, "```", "", f"**Fix.** {rule.suggestion}", "", f"**Check first.** {rule.trap}"]
         if rule.merged_fixes:
             lines += ["", "**Merged fixes.** " + ", ".join(map(pull_request_link, rule.merged_fixes))]
     return "\n".join(lines) + "\n"

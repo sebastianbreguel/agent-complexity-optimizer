@@ -4,22 +4,25 @@ Does the linter flag the code that real performance PRs fixed? Measured on 300 m
 
 ## Linter against merged PRs
 
-`scripts/evaluate_prs.py` scans the changed source files of each PR before and after the merge.
+`scripts/evaluate_prs.py` scans the changed source files of each PR at its merge base and at its head.
 
 - **Flagged:** a finding sits on a line the PR changed, or next to one.
-- **Explained:** that finding is also gone from the function after the PR. This is the stronger signal, but it does not prove the finding names the PR's exact cause.
+- **Explained:** that finding is also gone after the PR, from its function and from the file's total for that rule. This is the stronger signal, but it is an upper bound: it does not prove the finding names the PR's exact cause.
 - **Findings per 1,000 lines:** the reading cost of those hits.
 
 | PRs | Version | Flagged | Explained | Findings / 1,000 lines |
 |---|---|---|---|---|
-| Maintainer's own (110) | 2.0.0 | 26 (24%) | 14 (13%) | 7.9 |
+| Maintainer's own (110) | `addda39` | 25 (23%) | 14 (13%) | 7.9 |
 | Maintainer's own (110) | now | 52 (47%) | 37 (34%) | 8.0 |
-| Other authors, held out (97) | 2.0.0 | 13 (13%) | 5 (5%) | 3.6 |
-| Other authors, held out (97) | now | 14 (14%) | 9 (9%) | 3.4 |
+| Other authors, held out (97) | `addda39` | 12 (12%) | 5 (5%) | 3.6 |
+| Other authors, held out (97) | now | 13 (13%) | 8 (8%) | 3.4 |
+
+`addda39` is the last commit before the new rules.
 
 How to read it:
 
-- **The first two rows are optimistic.** The new rules were written from those same PRs. The held-out rows are the honest estimate: those PRs were never read while writing rules, and a change of 4 in 97 is small enough to be partly luck.
+- **The older version read fewer files.** It skipped `.pyx` and `.sh`, so its findings per 1,000 lines come from less code.
+- **The first two rows are optimistic.** The new rules were written from those same PRs. The held-out rows are the honest estimate: those PRs were never read while writing rules, and a change of 3 in 97 is small enough to be partly luck.
 - **Most performance PRs match no pattern.** On a third list, 93 PRs by other authors that we did read (`benchmarks/prs-dev.json`), explained stayed at 5. Those PRs add a cache, load something lazily, skip work in a special case or tune one library call. No rule over source code sees that, which is why the skill profiles after linting instead of trusting the list.
 - **The sample is not random.** PRs were picked by title (`perf`, "speed up", "faster") from popular repositories, and a finding on a changed line can be a coincidence.
 
@@ -35,7 +38,7 @@ Keep `prs-heldout.json` out of rule work: once a rule is tuned on it, the estima
 
 ## Linter against labeled cases
 
-[`tests/cases/`](../tests/cases/) holds small files where each line says which finding it must produce. `python3 scripts/evaluate_rules.py` reports precision and recall per rule. It must stay at 100%, so it proves that nothing regressed, not that the linter is right on real code.
+[`tests/cases/`](../tests/cases/) holds small files where each line says which finding it must produce. `python3 scripts/evaluate_rules.py` reports precision and recall per rule. Every `expect` line must pass (`todo` and `todo-fp` lines lower the score on purpose), so it proves that nothing regressed, not that the linter is right on real code.
 
 ## Agents with and without the skill
 

@@ -15,11 +15,11 @@ Edit files only when the user asks to fix, optimize, implement or refactor. Othe
 |---------|------|
 | "scan / audit / find bottlenecks" | Steps 1-3, then report |
 | "X is slow" | Step 2 on X first, then lint the files on its path |
-| "review this diff for performance" | Step 1 with a baseline from the base branch, so only new findings show (`references/linter.md`) |
+| "review this diff for performance" | Step 1 with a baseline from the merge-base; triage only the findings with `status: new`, not `hotspots` (`references/linter.md`) |
 | "CI / build / tests are slow" | `references/domains/ci-pipelines.md`, then step 2 |
 | "ETL / notebook / data job is slow" | `references/domains/data-pipelines.md`, then step 1 |
 | "optimize / fix / implement" | All five steps |
-| "find a perf PR for this open-source repo" | `references/perf-scout/workflow.md`: the same five steps behind a gate for what maintainers accept |
+| "find a perf PR for this open-source repo" | `references/perf-scout/workflow.md`: its own steps 0-4 and measuring protocol, which replace the ones below |
 
 ## 1. Lint
 
@@ -46,7 +46,7 @@ Run a realistic workload through the suspect code with a sampling profiler that 
 - Lead under 5% → drop it, however bad it looks.
 - Hot function with no lead → the linter's blind spot, and often the real bottleneck.
 
-Done when: each hot site has its share of time, waits or memory, and the command that measured it. If the code can't run here, say so and mark every later number as an estimate.
+Done when: each hot site has its share of time, waits or memory, and the command that measured it, and each finding you examined has a verdict (`scripts/verdicts.py`, `references/linter.md`). If the code can't run here, say so and mark every later number as an estimate.
 
 ## 3. Match
 
@@ -74,4 +74,4 @@ Alternate old and new runs on the same machine and data: at least 5 of each, in 
 
 Profile again, and repeat from step 3 while the same function dominates, up to 5 rounds. Keep the best measured version, not the last one.
 
-Done when: the report has the exact command, sizes, ranges before and after, and tests run, and each finding you examined has a verdict (`scripts/verdicts.py`, `references/linter.md`). "No change" is a valid result when the gain is within noise.
+Done when: the report has the exact command, sizes, ranges before and after, and tests run, and the verdict of each fixed finding is updated. "No change" is a valid result when the gain is within noise.

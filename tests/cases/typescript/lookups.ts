@@ -33,3 +33,17 @@ export function bothSides(rows: Row[], operator: string) {
     }
   }
 }
+
+export function filteredThenSorted(rows: Row[], id: string) {
+  const sorted = rows.filter(isActive).sort(byName);
+  const known = rows.map((r) => r.id).includes(id);
+  return known ? sorted : [];
+}
+
+export function secondCallback(rows: Row[], ids: string[]) {
+  return rows.filter(isActive).map((r) => ids.includes(r.id)); // expect: membership-in-loop
+}
+
+export function allButLast(xs: number[]) {
+  return xs.sort((a, b) => a - b).slice(0, -1);
+}

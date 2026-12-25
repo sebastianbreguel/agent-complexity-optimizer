@@ -29,7 +29,7 @@ node scripts/install.js --dry-run
 3. Run `python3 scripts/evaluate_rules.py` and fix the rule until the case passes.
 4. Run `python3 scripts/render_rules.py` to update [docs/rules.md](docs/rules.md).
 
-A new rule also needs its entry in `complexity_scanner/rules.py`: message, fix, before/after example and what to check first. Compare `python3 scripts/evaluate_prs.py` before and after; don't tune on `benchmarks/prs-heldout.json`.
+A new rule also needs its entry in `complexity_scanner/rules.py`: message, fix, before/after example and what to check first. Compare `python3 scripts/evaluate_prs.py --list benchmarks/prs-own.json --list benchmarks/prs-dev.json` before and after. Run `benchmarks/prs-heldout.json` once, when the rule is finished: tuning on it spoils the estimate.
 
 ## Changing the skill
 

@@ -39,3 +39,30 @@ fields() {
   }' "$1"
   name=$(basename "$1")
 }
+
+for file in *.log; do gzip "$file" & done
+name=$(basename "$1")
+
+usage() {
+  cat <<EOF
+for details, see the manual
+EOF
+  name=$(basename "$1")
+  python3 - <<'PY'
+for key, value in rows.items():
+    print(key)
+PY
+  name=$(basename "$1")
+}
+
+function slug {
+  echo "$1"
+}
+
+while read -r path; do
+  name=`basename "$path"` # expect: process-per-item
+  name=$(slug "$path") # expect: process-per-item
+#old=$(basename "$path")
+  flags=$((1<<BITS))
+  dir=$(dirname "$path") # expect: process-per-item
+done < list

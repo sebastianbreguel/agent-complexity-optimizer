@@ -10,11 +10,10 @@ MASK_CALLS = {"sum", "where", "flatnonzero", "nonzero", "argwhere", "count_nonze
 MASK_METHODS = {"sum", "any", "all", "nonzero", "mean", "astype"}
 SET_CALLS = {"isin", "in1d", "intersect1d", "setdiff1d"}
 AGGREGATES = {"sum", "min", "max", "mean", "prod", "nansum", "fsum"}
-FULL_SORT_CALLS = {"argsort", "sorted", "sort"}
 SPARSE_CONVERSIONS = {"tocsr", "tocsc", "tocoo", "tolil", "todok", "todense", "toarray"}
 SPARSE_ROW_ATTRIBUTES = {"indices", "indptr"}
 SCALAR_SYNC_METHODS = {"item", "cpu"}
-STACKING_CALLS = {"dstack", "vstack", "hstack", "column_stack", "stack"}
+STACKING_CALLS = {"dstack", "vstack", "column_stack", "stack"}
 STACK_REDUCERS = {"max", "min", "sum"}
 JIT_NAMES = {"njit", "jit"}
 MEMOIZERS = {"cache", "lru_cache", "cached_property"}
@@ -24,9 +23,17 @@ def names_in(node: ast.AST | None) -> set[str]:
     return {child.id for child in ast.walk(node) if isinstance(child, ast.Name)} if node is not None else set()
 
 
+def call_name(func: ast.AST) -> str:
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return ""
+
+
 def called_name(node: ast.AST) -> str:
-    func = node.func if isinstance(node, ast.Call) else node
-    return func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+    """Name behind a call or a bare reference: `@cache` and `@cache()` are both "cache"."""
+    return call_name(node.func if isinstance(node, ast.Call) else node)
 
 
 def is_array_module_call(node: ast.Call, names: set[str]) -> bool:
@@ -72,6 +79,11 @@ def looks_up_parameter(node: ast.AST, parameters: set[str]) -> bool:
     return False
 
 
+def tests_equality(node: ast.Call, mask: ast.AST) -> bool:
+    """`np.all(row == target)` asks whether two arrays are equal; `np.all(points == row, axis=1)` searches the array."""
+    return called_name(node) == "all" and isinstance(mask, ast.Compare) and not axis_of(node, "")
+
+
 def mask_operand(node: ast.Call) -> ast.AST | None:
     """The mask in `np.sum(labels == i)`, `(labels == i).sum()` or `np.where(labels == i)`."""
     if is_array_module_call(node, MASK_CALLS) and node.args:
@@ -97,15 +109,20 @@ def keeps_top_k(index: ast.AST) -> bool:
     """`[0]`, `[-1]`, `[:k]`, `[-k:]`, `[:, :k]`; not `[1:]`, `[:-k]` or `[:n // 2]`, which keep most of the array."""
     if isinstance(index, ast.Tuple):
         return bool(index.elts) and keeps_top_k(index.elts[-1])
-    if isinstance(index, ast.Slice):
-        if index.step is not None or (index.lower is None) == (index.upper is None):
-            return False
-        bound = index.lower or index.upper
-        if any(isinstance(n, (ast.Div, ast.FloorDiv)) or called_name(n) == "len" for n in ast.walk(bound)):
-            return False
-        return is_negative(bound) == (index.lower is not None)
-    value = index.operand if is_negative(index) else index
-    return isinstance(value, ast.Constant) and value.value == (1 if is_negative(index) else 0)
+    if not isinstance(index, ast.Slice):
+        return ast.unparse(index) in ("0", "-1")
+    if index.step is not None:
+        return False
+    if index.lower is None and index.upper is not None:
+        return not is_negative(index.upper) and not is_share_of_length(index.upper)
+    if index.upper is None and index.lower is not None:
+        return is_negative(index.lower) and not is_share_of_length(index.lower)
+    return False
+
+
+def is_share_of_length(bound: ast.AST) -> bool:
+    """`n // 2` or `len(xs) - 1`: grows with the array, unlike a top-k."""
+    return any(isinstance(node, (ast.Div, ast.FloorDiv)) or called_name(node) == "len" for node in ast.walk(bound))
 
 
 def is_reversal(node: ast.AST) -> bool:
@@ -119,21 +136,25 @@ def sorts_everything(node: ast.AST) -> bool:
         return False
     if isinstance(node.func, ast.Name):
         return node.func.id == "sorted"
-    return called_name(node) == "argsort" or is_array_module_call(node, FULL_SORT_CALLS)
+    return called_name(node) == "argsort" or is_array_module_call(node, {"sort"})
+
+
+def axis_of(node: ast.Call, default: str) -> str:
+    return next((ast.unparse(keyword.value) for keyword in node.keywords if keyword.arg == "axis"), default)
 
 
 def stacks_to_reduce(node: ast.Call) -> bool:
     """`np.dstack([a, b]).max(axis=-1)` or `np.max(np.stack([a, b]), axis=0)`, over arrays written out one by one."""
-    if called_name(node) not in STACK_REDUCERS or not any(kw.arg == "axis" for kw in node.keywords):
+    axis = axis_of(node, "")
+    if called_name(node) not in STACK_REDUCERS or not axis:
         return False
     stacked = node.args[0] if is_array_module_call(node, STACK_REDUCERS) and node.args else getattr(node.func, "value", None)
-    return (
-        isinstance(stacked, ast.Call)
-        and is_array_module_call(stacked, STACKING_CALLS)
-        and bool(stacked.args)
-        and isinstance(stacked.args[0], (ast.List, ast.Tuple))
-        and not any(isinstance(element, ast.Starred) for element in stacked.args[0].elts)
-    )
+    if not isinstance(stacked, ast.Call) or not is_array_module_call(stacked, STACKING_CALLS) or not stacked.args:
+        return False
+    if called_name(stacked) == "stack" and axis != axis_of(stacked, "0"):
+        return False  # reduces along the arrays, not across them
+    arrays = stacked.args[0]
+    return isinstance(arrays, (ast.List, ast.Tuple)) and not any(isinstance(element, ast.Starred) for element in arrays.elts)
 
 
 def numba_compilers(tree: ast.AST) -> set[str]:
@@ -151,6 +172,12 @@ def is_compiler(node: ast.AST, compilers: set[str]) -> bool:
     """`numba.njit` or `numba.njit(...)`, as a decorator or a call."""
     func = node.func if isinstance(node, ast.Call) else node
     return bool(compilers) and isinstance(func, (ast.Name, ast.Attribute)) and ast.unparse(func) in compilers
+
+
+def compiles_function(node: ast.Call, compilers: set[str]) -> bool:
+    """`numba.njit(kernel)` or `numba.njit(cache=True)(kernel)`; `numba.njit(cache=True)` alone compiles nothing yet."""
+    configured = isinstance(node.func, ast.Call) and not node.func.args
+    return bool(node.args) and is_compiler(node.func if configured else node, compilers)
 
 
 def compiles_without_cache(node: ast.AST) -> bool:

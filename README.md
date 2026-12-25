@@ -18,7 +18,7 @@ Two parts, one path:
 
 ```text
  LINTER (seconds, no setup)          SKILL (your agent)
- npx agent-complexity-optimizer lint
+ analyze_complexity.py <repo>
  ┌──────────────┐   leads   ┌─────────┐   ┌───────┐   ┌─────┐   ┌───────┐
  │ 22 rules,    │ ────────> │ profile │ ─>│ match │ ─>│ fix │ ─>│ prove │
  │ 11 languages │           └─────────┘   └───────┘   └─────┘   └───────┘
@@ -121,7 +121,7 @@ All seven were found and measured with the skill's [perf scout mode](skills/comp
 
 Every rule has a before/after example, a fix and what to check first, in [docs/rules.md](docs/rules.md) or offline with `--explain RULE`.
 
-| Languages | What the linter reads | Rules tested there |
+| Languages | What the linter reads | Examples |
 |-----------|-----------------------|--------------------|
 | Python, Cython | The syntax tree | N+1 queries, sequential awaits, copies per iteration, nested loops, sorting or shifting in loops, row-by-row pandas, whole-array masks per key, full sort for top k, sparse conversions, numba kernels compiled per call or without a cache |
 | JavaScript, TypeScript, React | Line heuristics | N+1 queries, sequential awaits, spread accumulation, `.includes` / `.find` per item, deep copies, regex per item, work redone on render |
@@ -265,7 +265,7 @@ A step-by-step flow from install to a CI guard: [docs/codex.md](docs/codex.md).
 
 ### Use it in CI
 
-Save today's findings as a baseline, then fail only when a change adds new ones (`--changed` alone selects whole files, so combine it with a baseline from `main` to review a branch):
+Save today's findings as a baseline, then fail only when a change adds new high-severity ones; `--fail-on medium` also catches nested loops (`--changed` alone selects whole files, so combine it with a baseline from the merge-base to review a branch):
 
 ```bash
 python3 analyze_complexity.py . --write-baseline complexity-baseline.json    # once, commit the file
@@ -284,9 +284,9 @@ python3 scripts/evaluate_rules.py
 
 ```
 rule                       TP   FP   FN  precision   recall
-await-in-loop               2    0    0       100%     100%
-io-or-query-in-loop         9    0    0       100%     100%
-nested-loop                14    0    0       100%     100%
+await-in-loop               4    0    0       100%     100%
+io-or-query-in-loop        22    0    0       100%     100%
+nested-loop                18    0    0       100%     100%
 ...
 ```
 
@@ -309,7 +309,7 @@ The [original project](https://github.com/Kappaemme-git/codex-complexity-optimiz
 
 ## Evaluation
 
-On 97 merged performance PRs by other authors, held out while writing the rules, the linter flags changed code in 14 and explains 9, at 3.4 findings per 1,000 lines. On the maintainer's own 110 PRs, where the new rules come from, it explains 37. Agents with and without the skill are not compared yet. Method and caveats: [docs/evaluation.md](docs/evaluation.md).
+On 97 merged performance PRs by other authors, held out while writing the rules, the linter flags changed code in 13 and explains 8, at 3.4 findings per 1,000 lines. On the maintainer's own 110 PRs, where the new rules come from, it explains 37. Agents with and without the skill are not compared yet. Method and caveats: [docs/evaluation.md](docs/evaluation.md).
 
 ## Roadmap
 

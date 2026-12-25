@@ -10,13 +10,13 @@ import re
 MAX_UNPARSED_LINES = 80
 MAX_STATEMENT_LINES = 20
 CIMPORT_RE = re.compile(r"^([ \t]*)(?:from[ \t]+[\w.]+[ \t]+)?cimport\b(?:[^\n(]*\([^)]*\)|[^\n]*)", re.MULTILINE)
-CAST_RE = re.compile(r"(?<=[=(,+\-*/\[ ])<[ ]*[A-Za-z_][\w.]*(?:[ ]+[\w.]+)*[ ]*(?:\[(?:[^\[\]=]|\[[^\]\n]*\])*\])?[ ]*\**\??[ ]*>[ ]*(?=[\w(&\"'\[\n-])")
+CAST_RE = re.compile(r"(?<=[=(,+\-*/\[ ])<(?![^<>\n]*\b(?:and|or|not|in|is|if|else)\b)[ ]*[A-Za-z_][\w.]*(?:[ ]+[\w.]+)*[ ]*(?:\[(?:[^\[\]=]|\[[^\]\n]*\])*\])?[ ]*\**\??[ ]*>[ ]*(?=[\w(&\"'\[\n-])")
 ADDRESS_OF_RE = re.compile(r"(^[ \t]*|[(,=][ ]*)&(?=[A-Za-z_])", re.MULTILINE)
 FOR_FROM_RE = re.compile(r"\bfor[ ]+(\w+)[ ]+from[ ]+(.+?)[ ]*<=?[ ]*\1[ ]*<=?[ ]*([^:\n]+?)(?:[ ]+by[ ]+[^:\n]+)?:")
 FUNCTION_START_RE = re.compile(r"^([ \t]*)(?:(?:cdef|cpdef)\b(?:\[[^\]\n]*\]|[^\n=(\[])*?|(?:async[ ]+)?def[ ]+)(\w+)[ ]*\(", re.MULTILINE)
 # What may stand between `)` and the end of a function header.
-FUNCTION_END_RE = re.compile(r"[ \t]*(?:->[^\n]+?|noexcept|except[ ]*[?*+\-\w. ]*|with[ ]+gil|nogil|[ ])*:(?=[ \t]*(?:#[^\n]*)?$|[ ]+\S)", re.MULTILINE)
-BLOCK_RE = re.compile(r"^([ \t]*)(?:cdef|cpdef)(?:[ ]+(?:nogil|extern\b.*|(?:packed[ ]+)?struct\b.*|enum\b.*|union\b.*|public[ ]+enum\b.*))?[ ]*:[ \t]*$")
+FUNCTION_END_RE = re.compile(r"[ \t]*(?:->[^\n]+?)?(?:noexcept|except\b(?:[ ]*[?*+]{1,2})?(?:[ ]*-?(?!(?:noexcept|except|with|nogil)\b)\w[\w.]*)?|with[ ]+gil|nogil|[ ])*:(?=[ \t]*(?:#[^\n]*)?$|[ ]+\S)", re.MULTILINE)
+BLOCK_RE = re.compile(r"^([ \t]*)(?:ctypedef[ ]+(?:fused|(?:packed[ ]+)?struct|union|enum)\b.*|(?:cdef|cpdef)(?:[ ]+(?:nogil|extern\b.*|(?:packed[ ]+)?struct\b.*|enum\b.*|union\b.*|public[ ]+enum\b.*))?)[ ]*:[ \t]*$")
 CLASS_RE = re.compile(r"^([ \t]*)cdef[ ]+(?:public[ ]+|api[ ]+)*class\b")
 DECLARATION_RE = re.compile(r"^([ \t]*)(?:cdef|cpdef|ctypedef)[ ]+(.*)$")
 OPENING, CLOSING = "([{", ")]}"
@@ -129,12 +129,12 @@ def statement_bounds(lines: list[str], index: int) -> tuple[int, int]:
 def parse_cython(text: str) -> ast.Module:
     lines = cython_to_python(text).split("\n")
     replaced: set[int] = set()
-    while True:
+    while len(replaced) < MAX_UNPARSED_LINES:
         try:
             return ast.parse("\n".join(lines))
         except SyntaxError as exc:
             index = (exc.lineno or 1) - 1
-            if index in replaced or index >= len(lines) or len(replaced) >= MAX_UNPARSED_LINES:
+            if index in replaced or index >= len(lines):
                 raise
             first, last = statement_bounds(lines, index)
             replaced.update(range(first, last + 1))
@@ -142,3 +142,4 @@ def parse_cython(text: str) -> ast.Module:
             indent = line[: len(line) - len(line.lstrip())]
             opens_block = lines[last].rstrip().endswith(":")
             lines[first : last + 1] = [indent + ("if True:" if opens_block else "pass"), *[""] * (last - first)]
+    return ast.parse("\n".join(lines))

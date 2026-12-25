@@ -1,6 +1,7 @@
 """Cython is rewritten to parseable Python with the same line numbers, so findings point at the real line."""
 
 import ast
+import time
 
 import pytest
 from complexity_scanner.scanners.cython_source import parse_cython
@@ -35,3 +36,20 @@ def test_unparseable_lines_are_dropped_not_the_file() -> None:
 def test_hopeless_files_still_raise() -> None:
     with pytest.raises(SyntaxError):
         parse_cython("?? nope\n" * 200)
+
+
+def test_two_comparisons_are_not_a_cast() -> None:
+    tree = parse_cython("def f(int n, double eps):\n    while n < 3 and eps > 0:\n        n += 1\n    return <double> n\n")
+    assert any(isinstance(node, ast.While) for node in ast.walk(tree))
+
+
+def test_ctypedef_blocks_dont_hide_the_functions_after_them() -> None:
+    tree = parse_cython("ctypedef fused real:\n    float\n    double\n\nctypedef struct Point:\n    double x\n\ndef scale(real x):\n    return x\n")
+    assert [node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)] == ["scale"]
+
+
+@pytest.mark.parametrize("repeated", ["except ", "-> int ", "noexcept ", "except + "])
+def test_corrupt_headers_dont_hang(repeated: str) -> None:
+    started = time.perf_counter()
+    parse_cython(f"cdef int f(int a) {repeated * 300};\n")
+    assert time.perf_counter() - started < 2

@@ -14,6 +14,7 @@ class Rule:
     weight: int  # relative cost of the pattern; ranking multiplies it by loop depth and confidence
     message: str
     suggestion: str
+    example_language: str = "python"  # of `bad` and `good`
     bad: str = ""
     good: str = ""
     trap: str = ""  # what silently changes when the fix is applied without looking
@@ -26,6 +27,7 @@ RULES = {
         8,
         "Database/API call inside a loop (possible N+1).",
         "Batch or preload (bulk fetch by IDs, join, dataloader) while preserving auth, filters, ordering, and error handling.",
+        example_language="javascript",
         bad="for (const id of ids) {\n  users.push(await db.user.findUnique({ where: { id } }));\n}",
         good="const users = await db.user.findMany({ where: { id: { in: ids } } });",
         trap="A bulk query returns rows in its own order and silently omits missing ids; re-key by id if callers rely on either.",
@@ -184,6 +186,7 @@ RULES = {
         4,
         "String built with += inside a loop; immutable strings are copied on every append: O(n^2).",
         "Use StringBuilder (Java/Kotlin), StringBuilder/string.Join (C#), strings.Builder (Go), or collect parts and join once.",
+        example_language="java",
         bad='for (String part : parts) { out += part + ","; }',
         good='String out = String.join(",", parts);',
         trap="The loop version leaves a trailing separator; join does not.",
@@ -202,6 +205,7 @@ RULES = {
         2,
         "Regular expression compiled inside a loop (new RegExp / Pattern.compile / regexp.MustCompile).",
         "Compile it once outside the loop (module constant or field) and reuse it.",
+        example_language="go",
         bad='for _, line := range lines {\n    re := regexp.MustCompile(`\\d+`)\n}',
         good="var digits = regexp.MustCompile(`\\d+`)",
         trap="A shared JavaScript regex with the g or y flag keeps lastIndex between calls.",
@@ -221,6 +225,7 @@ RULES = {
         3,
         "Collection scanned again (filter / map / some / count) for every element of another one: O(n*m).",
         "Precompute an index or grouping, or combine passes.",
+        example_language="javascript",
         bad="users.map(u => orders.filter(o => o.userId === u.id))",
         good="const ordersByUser = Map.groupBy(orders, o => o.userId);\nusers.map(u => ordersByUser.get(u.id) ?? [])",
         trap="A missing key returns undefined where filter returned an empty array.",
@@ -230,6 +235,7 @@ RULES = {
         2,
         "Collection transform in a likely UI component render path (runs on every render).",
         "For large collections, memoize the derived value, derive it server-side, or virtualize the list.",
+        example_language="javascript",
         bad="return rows.filter(isActive).sort(byName).map(renderRow)",
         good="const visible = useMemo(() => rows.filter(isActive).sort(byName), [rows]);",
         trap="useMemo with a dependency rebuilt on every render never hits; check the dependencies first.",
@@ -239,6 +245,7 @@ RULES = {
         4,
         "Shell loop forks per item (`$(echo ... | sed ...)`, `$(basename ...)`, a captured function), which often costs more than the work itself.",
         "Use parameter expansion or a builtin, have your functions set a variable instead of printing, or pass the whole list to one awk/sed/xargs call.",
+        example_language="bash",
         bad='while read -r path; do\n  name=$(basename "$path")\ndone < list',
         good='while read -r path; do\n  name=${path##*/}\ndone < list',
         trap="basename drops a trailing slash and ${path##*/} returns an empty string for it; "
@@ -254,10 +261,14 @@ RULES = {
 }
 
 
+def ordered_rules() -> list[str]:
+    """Rule names, most expensive pattern first."""
+    return sorted(RULES, key=lambda name: (SEVERITY_ORDER[RULES[name].severity], -RULES[name].weight, name))
+
+
 def render_rule_list() -> str:
     width = max(map(len, RULES))
-    ordered = sorted(RULES.items(), key=lambda item: (SEVERITY_ORDER[item[1].severity], -item[1].weight, item[0]))
-    return "\n".join(f"{name:<{width}}  {rule.severity:<7} {rule.message}" for name, rule in ordered)
+    return "\n".join(f"{name:<{width}}  {RULES[name].severity:<7} {RULES[name].message}" for name in ordered_rules())
 
 
 def render_rule(name: str) -> str:

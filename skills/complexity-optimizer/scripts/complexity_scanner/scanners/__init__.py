@@ -11,12 +11,13 @@ from .text_heuristics import scan_text
 
 SHELL_SUFFIXES = {".sh", ".bash"}
 CYTHON_SUFFIXES = {".pyx", ".pxi"}
+AST_SUFFIXES = {".py", *CYTHON_SUFFIXES}
 
 
 def scan_source(path: str, suffix: str, text: str, lines: list[str]) -> list[Finding]:
     if suffix in SHELL_SUFFIXES:
         return scan_shell(path, lines)
-    if suffix != ".py" and suffix not in CYTHON_SUFFIXES:
+    if suffix not in AST_SUFFIXES:
         return scan_text(path, suffix, lines)
     try:
         with warnings.catch_warnings():

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Measure whether the linter flags the code that real, merged performance PRs changed.
 
-For each PR in a list, scan the changed source files before and after the merge:
+For each PR in a list, scan the changed source files at its merge base and at its head:
 
-  flagged    a finding sits on a line the PR changed (within one line)
-  explained  such a finding is also gone from that function after the PR: the stronger signal
+  flagged    a finding sits on a line the PR changed, or next to one
+  explained  such a finding is also gone after the PR, from that function and from the file's total:
+             the stronger signal, and still an upper bound
 
 Neither proves the finding names the PR's exact cause. `findings/KLOC` is the noise a reader pays for it.
 
@@ -39,7 +40,6 @@ SOURCE_SUFFIXES = {
 }  # fmt: skip
 NON_PRODUCT_RE = re.compile(r"(^|/)(tests?|__tests__|specs?|asv_bench|bench\w*|docs?|examples?|testing)/|(^|/)(test_|conftest)|[._-](test|spec)\.")
 HUNK_RE = re.compile(r"@@ -(\d+)")
-LINE_TOLERANCE = 1
 DOWNLOADS_AT_ONCE = 8
 SCANS_AT_ONCE = 4
 
@@ -63,21 +63,21 @@ def github(path: str, *headers: str) -> bytes:
     return result.stdout
 
 
-def changed_lines(patch: str) -> list[int]:
-    """Old-file line numbers the patch removes, or inserts next to."""
+def lines_near_change(patch: str) -> set[int]:
+    """Old-file lines the patch removes, plus the lines right before and after each edit."""
     lines, old = set(), 0
     for line in patch.splitlines():
         hunk = HUNK_RE.match(line)
         if hunk:
             old = int(hunk.group(1))
         elif line.startswith("+"):
-            lines.add(old)
+            lines |= {old - 1, old}
         elif line.startswith("-"):
-            lines.add(old)
+            lines |= {old - 1, old, old + 1}
             old += 1
         elif not line.startswith("\\"):
             old += 1
-    return sorted(lines)
+    return lines
 
 
 def is_product_source(path: str) -> bool:
@@ -86,28 +86,42 @@ def is_product_source(path: str) -> bool:
     return safe and parts.suffix in SOURCE_SUFFIXES and not NON_PRODUCT_RE.search(path)
 
 
-def download(repo: str, number: int, folder: Path) -> dict[str, list[int]]:
-    """Fetch both versions of every changed source file; return the changed lines per file."""
-    manifest = folder / "changed.json"
-    if manifest.exists():
-        return json.loads(manifest.read_text())
+def case_id(case: dict) -> str:
+    return f"{case['repo']}#{case['number']}"
+
+
+def case_folder(case: dict) -> Path:
+    return CACHE / f"{case['repo'].replace('/', '__')}__{case['number']}"
+
+
+def fetch_pull(repo: str, number: int) -> dict:
     pull = json.loads(github(f"repos/{repo}/pulls/{number}"))
     head = pull["head"]["sha"]
     base = json.loads(github(f"repos/{repo}/compare/{pull['base']['sha']}...{head}"))["merge_base_commit"]["sha"]
     files = json.loads(github(f"repos/{repo}/pulls/{number}/files?per_page=100"))
-    changed = {
-        f["filename"]: changed_lines(f["patch"])
-        for f in files
-        if f["status"] == "modified" and f.get("patch") and is_product_source(f["filename"])
-    }
-    for name in changed:
-        for side, sha in (("before", base), ("after", head)):
+    patches = {f["filename"]: f["patch"] for f in files if f["status"] == "modified" and f.get("patch")}
+    return {"before": base, "after": head, "patches": patches}
+
+
+def download(case: dict) -> dict[str, str]:
+    """Cache both versions of every changed source file; return each file's patch.
+
+    The cache keeps what GitHub answered, never something computed here, so changing this script can't leave it stale."""
+    folder = case_folder(case)
+    saved = folder / "pull.json"
+    if not saved.exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        saved.write_text(json.dumps(fetch_pull(case["repo"], case["number"])))
+    pull = json.loads(saved.read_text())
+    patches = {name: patch for name, patch in pull["patches"].items() if is_product_source(name)}
+    for name in patches:
+        for side in ("before", "after"):
             target = folder / side / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(github(f"repos/{repo}/contents/{name}?ref={sha}", "Accept: application/vnd.github.raw"))
-    folder.mkdir(parents=True, exist_ok=True)
-    manifest.write_text(json.dumps(changed))
-    return changed
+            if not target.exists():
+                content = github(f"repos/{case['repo']}/contents/{name}?ref={pull[side]}", "Accept: application/vnd.github.raw")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+    return patches
 
 
 def scan(scanner: Path, folder: Path) -> dict:
@@ -118,27 +132,36 @@ def scan(scanner: Path, folder: Path) -> dict:
     return json.loads(result.stdout)
 
 
-def per_function(report: dict) -> Counter:
-    return Counter((f["path"], f["function"], f["kind"]) for f in report["findings"])
-
-
 def judge(case: dict, scanner: Path) -> Outcome:
-    outcome = Outcome(f"{case['repo']}#{case['number']}", case["title"])
-    folder = CACHE / f"{case['repo'].replace('/', '__')}__{case['number']}"
-    changed = download(case["repo"], case["number"], folder)
-    if not changed:
+    outcome = Outcome(case_id(case), case["title"])
+    patches = download(case)
+    if not patches:
         outcome.skipped = "no source file modified"
         return outcome
-    before, after = scan(scanner, folder / "before"), scan(scanner, folder / "after")
+    before, after = (scan(scanner, case_folder(case) / side) for side in ("before", "after"))
     outcome.lines, outcome.findings = before["scanned_lines"], len(before["findings"])
-    count_before, count_after = per_function(before), per_function(after)
+    near_change = {name: lines_near_change(patch) for name, patch in patches.items()}
+
+    def dropped(*fields: str) -> set[tuple]:
+        counts = [Counter(tuple(f[name] for name in fields) for f in report["findings"]) for report in (before, after)]
+        return {key for key, count in counts[0].items() if counts[1][key] < count}
+
+    # A renamed function loses its findings too; the file's total only drops when one is really gone.
+    gone_from_function, gone_from_file = dropped("path", "function", "kind"), dropped("path", "kind")
     for f in before["findings"]:
-        if any(abs(f["line"] - line) <= LINE_TOLERANCE for line in changed.get(f["path"], [])):
+        if f["line"] in near_change.get(f["path"], ()):
             outcome.flagged[f["kind"]] += 1
-            key = (f["path"], f["function"], f["kind"])
-            if count_after[key] < count_before[key]:
+            if (f["path"], f["function"], f["kind"]) in gone_from_function and (f["path"], f["kind"]) in gone_from_file:
                 outcome.explained[f["kind"]] += 1
     return outcome
+
+
+def verdict(outcome: Outcome) -> str:
+    if outcome.skipped:
+        return "skip"
+    if outcome.explained:
+        return "EXPLAINED"
+    return "flagged" if outcome.flagged else "miss"
 
 
 def share(part: int, whole: int) -> str:
@@ -163,9 +186,16 @@ def summarize(name: str, outcomes: list[Outcome], details: bool) -> str:
     if details:
         out.append("")
         for o in outcomes:
-            verdict = "skip" if o.skipped else "EXPLAINED" if o.explained else "flagged" if o.flagged else "miss"
-            out.append(f"{verdict:<10}{o.pr:<44}{o.title[:70]}  {','.join(o.explained or o.flagged)}")
+            out.append(f"{verdict(o):<10}{o.pr:<44}{o.title[:70]}  {','.join(o.explained or o.flagged)}")
     return "\n".join(out)
+
+
+def download_error(case: dict) -> str:
+    try:
+        download(case)
+    except (RuntimeError, subprocess.TimeoutExpired) as exc:
+        return str(exc) or type(exc).__name__
+    return ""
 
 
 def main() -> int:
@@ -174,27 +204,23 @@ def main() -> int:
     parser.add_argument("--scanner", type=Path, default=SCANNER)
     parser.add_argument("--details", action="store_true", help="Also print one line per PR.")
     args = parser.parse_args()
+    incomplete = False
     for path in args.list or LISTS:
         cases = json.loads(path.read_text())
         with ThreadPoolExecutor(DOWNLOADS_AT_ONCE) as pool:
-
-            def fetch(case: dict) -> str:
-                try:
-                    download(case["repo"], case["number"], CACHE / f"{case['repo'].replace('/', '__')}__{case['number']}")
-                    return ""
-                except (RuntimeError, subprocess.TimeoutExpired) as exc:
-                    return f"{case['repo']}#{case['number']}: {exc}"
-
-            failures = {case_error for case_error in pool.map(fetch, cases) if case_error}
-        failed = {failure.split(":")[0] for failure in failures}
+            errors = list(pool.map(download_error, cases))
+        ready = [case for case, error in zip(cases, errors) if not error]
         with ThreadPoolExecutor(SCANS_AT_ONCE) as pool:
-            ready = [case for case in cases if f"{case['repo']}#{case['number']}" not in failed]
             outcomes = list(pool.map(lambda case: judge(case, args.scanner.resolve()), ready))
         print(summarize(path.stem, outcomes, args.details))
-        for failure in sorted(failures):
-            print(f"not downloaded: {failure}", file=sys.stderr)
+        if len(ready) < len(cases):
+            incomplete = True
+            print(f"INCOMPLETE: {len(cases) - len(ready)} PRs not downloaded, see stderr")
+        for case, error in zip(cases, errors):
+            if error:
+                print(f"not downloaded: {case_id(case)}: {error}", file=sys.stderr)
         print()
-    return 0
+    return 1 if incomplete else 0
 
 
 if __name__ == "__main__":

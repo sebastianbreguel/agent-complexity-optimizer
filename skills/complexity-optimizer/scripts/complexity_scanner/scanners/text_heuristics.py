@@ -14,7 +14,7 @@ from .render_path import RENDER_SUFFIXES, RENDER_TRANSFORM_RE, render_path_lines
 
 STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`')
 TEMPLATE_STRING_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go"}
-HASH_COMMENT_SUFFIXES = {".py", ".rb", ".r", ".R", ".jl", ".ex", ".exs"}
+HASH_COMMENT_SUFFIXES = {".py", ".pyx", ".pxi", ".rb", ".r", ".R", ".jl", ".ex", ".exs"}
 COMMENT_PREFIXES = ("//", "#", "*", "/*")
 # Lines starting with these continue a multi-line signature or call instead of closing scopes.
 CONTINUATION_PREFIXES = (")", "]", "})", "}]", "}:")
@@ -59,7 +59,7 @@ PER_ITEM_LOOP_KEYWORDS = {"for", "foreach", ""}
 SEARCH_METHODS = {"filter", "some", "every", "any", "all", "none", "count", "select", "reject", "Where", "Any", "All", "any?", "all?"}
 # `.sort(...)[0]`, `.sort(...).slice(0, k)`, `.sort_by { }.first`: everything is sorted to keep a few elements.
 FULL_SORT_RE = re.compile(r"\.(?:sort|toSorted|sorted|sortBy|sortedBy|sort_by|sortWith|sortedWith|sortedByDescending)\b(?=\s*[({])")
-KEEPS_TOP_K_RE = re.compile(r"\s*(?:\[0\]|\.at\(\s*(?:0|-1)\s*\)|\.slice\(\s*0\s*,|\.(?:first|last|firstOrNull|take|head|headOption)\b)")
+KEEPS_TOP_K_RE = re.compile(r"\s*(?:\[0\]|\.at\(\s*(?:0|-1)\s*\)|\.slice\(\s*0\s*,(?!\s*-)|\.(?:first|last|firstOrNull|take|head|headOption)\b)")
 
 # -- patterns inside loops -----------------------------------------------------
 
@@ -277,6 +277,16 @@ def parse_loop(code: str, indent: int, open_targets: set[str], chain_head: str) 
     )
 
 
+def callback_bodies(code: str) -> list[tuple[int, int]]:
+    """Columns inside every callback on the line: `rows.filter(isActive).map(r => ids.includes(r.id))` has two."""
+    bodies = []
+    for pattern in (CALL_LOOP_RE, BLOCK_LOOP_RE):
+        for call in pattern.finditer(code):
+            opening = re.compile(r"\{" if pattern is BLOCK_LOOP_RE else r"[({]").search(code, call.start())
+            bodies.append((call.end(), closing_bracket(code, opening.start()) if opening else len(code)))
+    return bodies
+
+
 def nested_callback(code: str, outer: TextLoop, open_targets: set[str]) -> str:
     """The rule for a second loop inside the callback on the same line: `users.filter(u => orders.some(o => ...))`."""
     start, end = outer.body
@@ -364,7 +374,8 @@ def line_findings(
     def loops_at(position: int) -> list[TextLoop]:
         # Code after a callback opened on this line runs inside it: `users.filter(u => ids.includes(u.id))`.
         # A keyword loop's header (its iterable) is evaluated once, outside the loop.
-        if new_loop and (new_loop.body[0] <= position < new_loop.body[1] if new_loop.keyword else position > new_loop.start):
+        bodies = [new_loop.body] if new_loop and new_loop.keyword else callback_bodies(code) if new_loop else []
+        if any(start <= position < end for start, end in bodies):
             return enclosing + [new_loop]
         return enclosing
 

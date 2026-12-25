@@ -7,7 +7,11 @@ Python puts this file's directory on sys.path, which makes the package importabl
 
 import sys
 
-from complexity_scanner.cli import main
+if sys.version_info < (3, 10):
+    sys.stderr.write("The linter needs Python 3.10 or newer; this is {}.{}.\n".format(*sys.version_info[:2]))
+    sys.exit(2)
+
+from complexity_scanner.cli import main  # noqa: E402
 
 if __name__ == "__main__":
     sys.exit(main())

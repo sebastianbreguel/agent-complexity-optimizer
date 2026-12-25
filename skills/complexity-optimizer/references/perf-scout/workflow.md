@@ -37,7 +37,7 @@ Done when: the saved workload has a repeatable baseline and up to three attribut
 
 For each hot site, walk [patterns.md](patterns.md) (proven in merged PRs) and name the pattern; when none fits, walk [general.md](general.md) (well-known leads per language), else mark it "unclassified". Then find **siblings**:
 
-- Run the linter over the source (`python3 scripts/analyze_complexity.py <src> --format lines`, from this skill's directory; it reads Cython and shell too) and grep for the same signature elsewhere (Bend: `Array.shift` in the channel, then the scheduler, then a linear `findIndex`).
+- Run the linter over the source (`python3 scripts/analyze_complexity.py <src> --format lines`, from this skill's directory, or the path in [linter.md](../linter.md#commands); it reads Cython and shell too) and grep for the same signature elsewhere (Bend: `Array.shift` in the channel, then the scheduler, then a linear `findIndex`).
 - The fix changes a helper's contract → inspect every caller.
 - The fix calls a helper the old code did not → read that helper's cost shape before measuring (a non-tail-recursive helper holds one stack frame per element: Bend #2110's `String.length`).
 - Look for an already-optimized twin near the slow code; the repo's own fast version is the safest fix to copy (hdbscan `mst_linkage_core` vs `_vector`).
@@ -64,7 +64,7 @@ Drop a candidate when the evidence says a maintainer would not take it. Each rul
 | End-to-end gain: % of the whole realistic workload, from a throwaway edit | It is within noise, whatever the function's own speedup | clickhouse-connect #1208, #1209, #1211, #1212 |
 | Incoming replacement: the backend or rewrite the maintainers recommend, run on the same workload | It already beats the fix | clickhouse-connect #1208, #1209, #1211, #1212 |
 | Size: lines and new concepts the fix adds | The gain does not clearly pay for them | sentence-transformers #4297, #4298, xgboost #12832, Mole #1881 |
-| Invitation: the route recorded in step 0 | The project wants a discussion or issue first | fastapi #15620, #15638 |
+| Invitation: the route recorded in step 0 | The project wants a discussion or issue first: draft that with the measurements, and write no patch until they ask for one | fastapi #15620, #15638 |
 
 Done when: each survivor has its card, and records its measured baseline cost, mechanism, simplest viable fix, the callers it affects, and the command or test that will verify behavior. No survivor is a valid result: report the workload examined and each rejection reason, without a patch.
 
@@ -80,4 +80,4 @@ Done when: each survivor has its card, and records its measured baseline cost, m
 5. Review the final diff against the repo's contribution rules and this workflow's filters.
 6. Volume: by default, one or two perf PRs per repo in flight. Group related changes when that shortens review (clickhouse-connect #1110: "Ten PRs is a lot to review separately", asked to fold them into groups), and follow the project's automation policy (joblib #1924 blocked a PR for automation signals).
 
-Done when: each finding has a tested patch, reproducible numbers, a verdict and a draft of the artifact step 0 requires, or an explicit blocker naming the missing evidence. Submission requires the project's policy conditions and the user's ok.
+Done when: each finding has a tested patch (only the draft when the route asks for a discussion or issue first), reproducible numbers, a verdict and a draft of the artifact step 0 requires, or an explicit blocker naming the missing evidence. Submission requires the project's policy conditions and the user's ok.

@@ -23,11 +23,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from complexity_scanner.rules import RULES
+from complexity_scanner.scanners import AST_SUFFIXES
 
 USEFUL = {"confirmed", "fixed"}
 NOT_USEFUL = {"false_positive", "wont_fix"}
 Z_95 = 1.96
-# Starting precision before any verdict, weighed as PRIOR_WEIGHT verdicts: Python is parsed (AST),
+# Starting precision before any verdict, weighed as PRIOR_WEIGHT verdicts: Python and Cython are parsed (AST),
 # other languages go through line heuristics. Both values are judgment calls, replaced by data as verdicts arrive.
 PRIOR_PRECISION = {"ast": 0.8, "regex": 0.6}
 PRIOR_WEIGHT = 10
@@ -105,7 +106,7 @@ def report(files: list[Path]) -> str:
     ]
     for (kind, suffix), (useful, total) in sorted(counts.items()):
         low, high = wilson_interval(total - useful, total)
-        precision = prior_adjusted_precision(useful, total, "ast" if suffix == ".py" else "regex")
+        precision = prior_adjusted_precision(useful, total, "ast" if suffix in AST_SUFFIXES else "regex")
         lines.append(
             f"| {kind} | {suffix} | {total} | {useful} | {precision:.2f} | {low:.2f}-{high:.2f} | {status(total - useful, total)} |"
         )

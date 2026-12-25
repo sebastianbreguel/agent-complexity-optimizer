@@ -204,3 +204,48 @@ def kept_kernel(name, inner):
     if name not in KERNELS:
         KERNELS[name] = numba.njit(inner)
     return KERNELS[name]
+
+
+class Split(Dataset):
+    def __init__(self, data, split):
+        super().__init__()
+        self.data = data[data["split"] == split]
+
+    def get(self, node):
+        return self.nodes.get(self.tree[self.tree["parent"] == node])
+
+    def subtree(self, node):
+        children = self.tree[self.tree["parent"] == node]  # expect: mask-scan-in-loop
+        return [self.subtree(child) for child in children]
+
+
+def equal_row(rows, target):
+    for row in rows:
+        if np.all(row == target) or (row == target).all():
+            return row
+
+
+def rows_present(points, rows):
+    for row in rows:
+        yield np.all(points == row, axis=1)  # expect: mask-scan-in-loop
+
+
+def by_size(ids, labels):
+    return sorted(ids, key=lambda i: (labels == i).sum())  # expect: mask-scan-in-loop
+
+
+def configured_kernel(inner):
+    return numba.njit(cache=True)(inner)  # expect: jit-compile-per-call
+
+
+def side_by_side(a, b):
+    return np.hstack([a, b]).max(axis=0), np.stack([a, b], axis=0).max(axis=1)
+
+
+def largest_of_two(a, b):
+    return np.stack([a, b], axis=-1).max(axis=-1)  # expect: stack-to-reduce
+
+
+def smallest(distances, k):
+    ordered = np.sort(distances)  # expect: full-sort-for-top-k
+    return ordered[:k]
