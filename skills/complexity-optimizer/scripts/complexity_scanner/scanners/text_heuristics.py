@@ -267,24 +267,23 @@ def parse_loop(code: str, indent: int, open_targets: set[str], chain_head: str) 
     targets = set(param_names) or (IMPLICIT_BLOCK_PARAMS if call.re is BLOCK_LOOP_RE else set())
     accumulator = param_names[0] if (call.group(1) or "") in ACCUMULATOR_METHODS and param_names else ""
     rest = code[call.start() :]
-    opening = re.compile(r"[({]").search(code, call.start())
-    body = (call.end(), closing_bracket(code, opening.start()) if opening else len(code))
     keeps_open = rest.count("(") > rest.count(")") or code.rstrip().endswith(("{", "=>", "->", "do", "|"))
     prefix = code[: call.start()]
     root = chain_root(prefix) if prefix.strip() else chain_root(chain_head)
     return make_loop(
-        indent, "", targets, root, open_targets, set(), accumulator=accumulator, keeps_open=keeps_open, start=call.start(), body=body
+        indent, "", targets, root, open_targets, set(), accumulator=accumulator, keeps_open=keeps_open, start=call.start(), body=callback_body(code, call)
     )
+
+
+def callback_body(code: str, call: re.Match) -> tuple[int, int]:
+    """Columns inside one callback. The match ends on its `(` or `{`; a `do` block runs to the end of the line."""
+    opening = call.end() - 1
+    return call.end(), closing_bracket(code, opening) if code[opening] in "({" else len(code)
 
 
 def callback_bodies(code: str) -> list[tuple[int, int]]:
     """Columns inside every callback on the line: `rows.filter(isActive).map(r => ids.includes(r.id))` has two."""
-    bodies = []
-    for pattern in (CALL_LOOP_RE, BLOCK_LOOP_RE):
-        for call in pattern.finditer(code):
-            opening = re.compile(r"\{" if pattern is BLOCK_LOOP_RE else r"[({]").search(code, call.start())
-            bodies.append((call.end(), closing_bracket(code, opening.start()) if opening else len(code)))
-    return bodies
+    return [callback_body(code, call) for pattern in (CALL_LOOP_RE, BLOCK_LOOP_RE) for call in pattern.finditer(code)]
 
 
 def nested_callback(code: str, outer: TextLoop, open_targets: set[str]) -> str:
@@ -372,9 +371,11 @@ def line_findings(
     """(kind, loop depth) pairs for one line of code that runs inside at least one loop."""
 
     def loops_at(position: int) -> list[TextLoop]:
-        # Code after a callback opened on this line runs inside it: `users.filter(u => ids.includes(u.id))`.
+        # Only what is inside a callback repeats: `.sort()` in `rows.filter(isActive).sort()` runs once.
         # A keyword loop's header (its iterable) is evaluated once, outside the loop.
-        bodies = [new_loop.body] if new_loop and new_loop.keyword else callback_bodies(code) if new_loop else []
+        if not new_loop:
+            return enclosing
+        bodies = [new_loop.body] if new_loop.keyword else callback_bodies(code)
         if any(start <= position < end for start, end in bodies):
             return enclosing + [new_loop]
         return enclosing

@@ -110,7 +110,7 @@ GROWING_METHODS = {"append", "extend", "insert"}
 class LoopFrame:
     kind: str  # "for", "while", "comprehension", "lambda"
     targets: set[str]
-    counts: bool  # grows the cost: not bounded, a retry, a walk over this iteration's data or an advancing pointer
+    counts: bool  # multiplies the cost; False for bounded loops, retries, walks over this iteration's data and advancing pointers
     per_item: bool = True  # runs once per data element: not a while/pagination, batch, retry or bounded loop
     fresh: set[str] = field(default_factory=set)  # names reassigned in the body: this iteration's data
     body: list[ast.stmt] = field(default_factory=list)
@@ -312,12 +312,12 @@ def stored_names(nodes: list[ast.stmt], skip: ast.AST | None = None) -> set[str]
     return names
 
 
-def calls_itself(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """`walk(child)` or `self.walk(child)`; `super().__init__()` and `self.names.get(key)` call something else."""
+def calls_itself(function: ast.FunctionDef | ast.AsyncFunctionDef, enclosing: str) -> bool:
+    """`walk(child)`, `self.walk(child)` or, in `class Tree`, `Tree.walk(child)`; `super().__init__()` and `self.names.get(key)` call something else."""
     for node in ast.walk(function):
         if not isinstance(node, ast.Call) or call_name(node.func) != function.name:
             continue
-        if isinstance(node.func, ast.Name) or (isinstance(node.func.value, ast.Name) and node.func.value.id in {"self", "cls"}):
+        if isinstance(node.func, ast.Name) or (isinstance(node.func.value, ast.Name) and node.func.value.id in {"self", "cls", enclosing}):
             return True
     return False
 
@@ -328,12 +328,14 @@ def is_list_value(node: ast.AST) -> bool:
     )
 
 
-def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> ScopeFacts:
+def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, enclosing: str = "") -> ScopeFacts:
+    """`enclosing`: name of the class or function `scope` is defined in."""
     values: dict[str, list[ast.AST]] = {}
     stores: Counter[str] = Counter()
     loads: Counter[str] = Counter()
     top_k_reads: Counter[str] = Counter()
     grown, index_names = set(), set()
+    loop_targets = set().union(*(names_in(node.target) for node in ast.walk(scope) if isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension))))
     for node in ast.walk(scope):
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             values.setdefault(node.targets[0].id, []).append(node.value)
@@ -343,13 +345,14 @@ def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> S
             grown.add(node.value.id)
         elif isinstance(node, ast.Subscript):
             index_names |= names_in(node.slice)
-            if isinstance(node.value, ast.Name) and isinstance(node.ctx, ast.Load) and arrays.keeps_top_k(node.slice):
+            one_prefix = not names_in(node.slice) & loop_targets  # one sort serves `[ordered[:k] for k in sizes]`
+            if isinstance(node.value, ast.Name) and isinstance(node.ctx, ast.Load) and one_prefix and arrays.keeps_top_k(node.slice):
                 top_k_reads[node.value.id] += 1
         elif isinstance(node, ast.Call) and node.args and arrays.is_array_module_call(node, arrays.MASK_CALLS):
             index_names |= names_in(node.args[0])
     # Assigned only through plain `name = value`: a loop target or `+=` may hold anything.
     plain = {name: found for name, found in values.items() if stores[name] == len(found)}
-    recursive = isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) and calls_itself(scope)
+    recursive = isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) and calls_itself(scope, enclosing)
     return ScopeFacts(
         small_literals={
             name
@@ -462,7 +465,7 @@ class PythonVisitor(ast.NodeVisitor):
         params = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
         self.constant_time_names = outer_names | {arg.arg for arg in params if is_constant_time_annotation(arg.annotation)}
         self.check_jit_decorators(node)
-        outer_facts, self.facts = self.facts, scope_facts(node)
+        outer_facts, self.facts = self.facts, scope_facts(node, self.scopes[-1] if self.scopes else "")
         outer_memoized = self.memoized
         self.memoized = outer_memoized or any(arrays.called_name(d) in arrays.MEMOIZERS for d in node.decorator_list)
         self.scopes.append(node.name)

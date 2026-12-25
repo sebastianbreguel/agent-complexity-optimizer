@@ -6,14 +6,14 @@ from ..findings import MODULE_SCOPE, Finding
 
 COMMAND_START = r"(?:^|[;&|({]|\bdo\b|\bthen\b|\belse\b)\s*"
 LOOP_RE = re.compile(COMMAND_START + r"(for|while|until)\b(?!\s*\((?!\())([^;]*)")  # `for (i = 1; ...)` is awk
-DONE_RE = re.compile(r"(?:^|[;&)}])\s*done\b")
+DONE_RE = re.compile(r"(?:^|[;&)}]|\b(?:fi|esac)\s)\s*done\b(?=\s*(?:$|[;|&<>)}]|\d))")  # not `echo "$(date) done"`
 # `slug() {`, `function slug() {` or `function slug {`
 FUNCTION_RE = re.compile(r"^\s*(?:function\s+(?=[\w:-]+\s*(?:\(\)\s*)?(?:\{|$))|(?=[\w:-]+\s*\(\)))([A-Za-z_][\w:-]*)")
 COMMENT_RE = re.compile(r"(?:^\s*#|\s#\s).*$")
-HEREDOC_RE = re.compile(r"(?<!<)<<-?\s*([\"']?)([A-Za-z_]\w*)\1")
+HEREDOC_RE = re.compile(r"(?<!<)<<-?\s*(?:([\"'])([\w.-]+)\1|\\?([A-Za-z_]\w*))")
 FOR_HEADER_RE = re.compile(r"\bfor\b[^;]*")
 # `for side in left "$(default_side)"`: a fixed list written in the script, not data. `"${items[@]}"` is data.
-FIXED_WORD = r"(?:[^\s\"$*?`]+|\"(?:[^\"@*`]|\$\([^)]*\))*\")"
+FIXED_WORD = r"(?:[^\s\"$*?`]+|\"(?:[^\"@*`$]|\$(?!\()|\$\([^)]*\))*\")"
 FIXED_LIST_RE = re.compile(rf"^\s+\w+\s+in(?:\s+{FIXED_WORD})+\s*$")
 # `while [ $# -gt 0 ]` walks the script's own arguments.
 ARGUMENT_LOOP_RE = re.compile(r"\$#")
@@ -34,8 +34,9 @@ def without_heredocs(lines: list[str]) -> list[str]:
             terminator = "" if line.strip() == terminator else terminator
             continue
         opened = HEREDOC_RE.search(COMMENT_RE.sub("", line))
-        if opened and opened.group(2) in possible_terminators:  # `1 << BITS` never finds one
-            terminator = opened.group(2)
+        word = opened.group(2) or opened.group(3) if opened else ""
+        if word in possible_terminators:  # `1 << BITS` never finds one
+            terminator = word
     return kept
 
 
@@ -60,6 +61,8 @@ def scan_shell(path: str, lines: list[str]) -> list[Finding]:
         starts_process = PROCESS_RE.search(repeated) or any(name in own_functions for name in SUBSHELL_RE.findall(repeated))
         if any(loops) and starts_process:
             findings.append(Finding(path, number, function, "process-per-item", sum(loops), "low"))
+        if declared and code.rstrip().endswith("}"):  # `log() { echo "$1"; }`
+            function = MODULE_SCOPE
         for _ in DONE_RE.findall(code):
             if loops:
                 loops.pop()

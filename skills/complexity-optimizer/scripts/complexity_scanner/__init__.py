@@ -2,3 +2,10 @@
 
 Original: https://github.com/Kappaemme-git/codex-complexity-optimizer
 """
+
+import sys
+
+# Checked here because every command imports this package before anything that needs 3.10.
+if sys.version_info < (3, 10):
+    sys.stderr.write("The linter needs Python 3.10 or newer; this is {}.{}.\n".format(*sys.version_info[:2]))
+    sys.exit(2)

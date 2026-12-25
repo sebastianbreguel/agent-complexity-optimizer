@@ -265,7 +265,7 @@ A step-by-step flow from install to a CI guard: [docs/codex.md](docs/codex.md).
 
 ### Use it in CI
 
-Save today's findings as a baseline, then fail only when a change adds new high-severity ones; `--fail-on medium` also catches nested loops (`--changed` alone selects whole files, so combine it with a baseline from the merge-base to review a branch):
+Save today's findings as a baseline, then fail only when a change adds new high-severity ones; `--fail-on medium` adds the medium rules, such as nested loops ([severity of each rule](docs/rules.md)) (`--changed` alone selects whole files, so combine it with a baseline from the merge-base to review a branch):
 
 ```bash
 python3 analyze_complexity.py . --write-baseline complexity-baseline.json    # once, commit the file
@@ -285,7 +285,7 @@ python3 scripts/evaluate_rules.py
 ```
 rule                       TP   FP   FN  precision   recall
 await-in-loop               4    0    0       100%     100%
-io-or-query-in-loop        22    0    0       100%     100%
+io-or-query-in-loop        23    0    0       100%     100%
 nested-loop                18    0    0       100%     100%
 ...
 ```

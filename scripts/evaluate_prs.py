@@ -106,7 +106,8 @@ def fetch_pull(repo: str, number: int) -> dict:
 def download(case: dict) -> dict[str, str]:
     """Cache both versions of every changed source file; return each file's patch.
 
-    The cache keeps what GitHub answered, never something computed here, so changing this script can't leave it stale."""
+    Counting and line matching run again each time. Delete the cache after changing which files are kept:
+    `fetch_pull` stores only modified ones, and `scan` reads every file saved in the folder."""
     folder = case_folder(case)
     saved = folder / "pull.json"
     if not saved.exists():
@@ -143,8 +144,8 @@ def judge(case: dict, scanner: Path) -> Outcome:
     near_change = {name: lines_near_change(patch) for name, patch in patches.items()}
 
     def dropped(*fields: str) -> set[tuple]:
-        counts = [Counter(tuple(f[name] for name in fields) for f in report["findings"]) for report in (before, after)]
-        return {key for key, count in counts[0].items() if counts[1][key] < count}
+        count_before, count_after = (Counter(tuple(f[name] for name in fields) for f in report["findings"]) for report in (before, after))
+        return {key for key, count in count_before.items() if count_after[key] < count}
 
     # A renamed function loses its findings too; the file's total only drops when one is really gone.
     gone_from_function, gone_from_file = dropped("path", "function", "kind"), dropped("path", "kind")

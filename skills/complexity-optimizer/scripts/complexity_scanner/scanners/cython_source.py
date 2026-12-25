@@ -15,7 +15,7 @@ ADDRESS_OF_RE = re.compile(r"(^[ \t]*|[(,=][ ]*)&(?=[A-Za-z_])", re.MULTILINE)
 FOR_FROM_RE = re.compile(r"\bfor[ ]+(\w+)[ ]+from[ ]+(.+?)[ ]*<=?[ ]*\1[ ]*<=?[ ]*([^:\n]+?)(?:[ ]+by[ ]+[^:\n]+)?:")
 FUNCTION_START_RE = re.compile(r"^([ \t]*)(?:(?:cdef|cpdef)\b(?:\[[^\]\n]*\]|[^\n=(\[])*?|(?:async[ ]+)?def[ ]+)(\w+)[ ]*\(", re.MULTILINE)
 # What may stand between `)` and the end of a function header.
-FUNCTION_END_RE = re.compile(r"[ \t]*(?:->[^\n]+?)?(?:noexcept|except\b(?:[ ]*[?*+]{1,2})?(?:[ ]*-?(?!(?:noexcept|except|with|nogil)\b)\w[\w.]*)?|with[ ]+gil|nogil|[ ])*:(?=[ \t]*(?:#[^\n]*)?$|[ ]+\S)", re.MULTILINE)
+FUNCTION_END_RE = re.compile(r"[ \t]*(?:->[^\n]+?)?(?:noexcept|except\b(?:[ ]*[?*+]{1,2})?(?:[ ]*-?(?!(?:noexcept|except|with|nogil)\b)\w[\w.]*(?![\w.]))?|with[ ]+gil|nogil|[ ])*:(?=[ \t]*(?:#[^\n]*)?$|[ ]+\S)", re.MULTILINE)
 BLOCK_RE = re.compile(r"^([ \t]*)(?:ctypedef[ ]+(?:fused|(?:packed[ ]+)?struct|union|enum)\b.*|(?:cdef|cpdef)(?:[ ]+(?:nogil|extern\b.*|(?:packed[ ]+)?struct\b.*|enum\b.*|union\b.*|public[ ]+enum\b.*))?)[ ]*:[ \t]*$")
 CLASS_RE = re.compile(r"^([ \t]*)cdef[ ]+(?:public[ ]+|api[ ]+)*class\b")
 DECLARATION_RE = re.compile(r"^([ \t]*)(?:cdef|cpdef|ctypedef)[ ]+(.*)$")

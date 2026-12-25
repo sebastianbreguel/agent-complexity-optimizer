@@ -203,6 +203,7 @@ def constant_comparison(groups, info):
 def kept_kernel(name, inner):
     if name not in KERNELS:
         KERNELS[name] = numba.njit(inner)
+        SIGNED_KERNELS[name] = numba.njit("f8(f8)")(inner)
     return KERNELS[name]
 
 
@@ -228,6 +229,8 @@ def equal_row(rows, target):
 def rows_present(points, rows):
     for row in rows:
         yield np.all(points == row, axis=1)  # expect: mask-scan-in-loop
+        yield np.all(points == row, 1)  # expect: mask-scan-in-loop
+        yield (points == row).all(1)  # expect: mask-scan-in-loop
 
 
 def by_size(ids, labels):
@@ -239,7 +242,8 @@ def configured_kernel(inner):
 
 
 def side_by_side(a, b):
-    return np.hstack([a, b]).max(axis=0), np.stack([a, b], axis=0).max(axis=1)
+    joined = np.hstack([a, b]).max(axis=0), np.vstack([a, b]).max(axis=1), np.dstack([a, b]).max(axis=0)
+    return joined, np.column_stack([a, b]).max(axis=0), np.stack([a, b], axis=0).max(axis=1)
 
 
 def largest_of_two(a, b):
@@ -249,3 +253,15 @@ def largest_of_two(a, b):
 def smallest(distances, k):
     ordered = np.sort(distances)  # expect: full-sort-for-top-k
     return ordered[:k]
+
+
+def several_prefixes(distances, sizes):
+    ordered = np.sort(distances)
+    return [ordered[:k] for k in sizes]
+
+
+class Tree:
+    @staticmethod
+    def walk(tree, node):
+        for child in tree[tree["parent"] == node]:  # expect: mask-scan-in-loop
+            Tree.walk(tree, child)

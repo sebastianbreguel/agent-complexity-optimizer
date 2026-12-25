@@ -21,7 +21,7 @@ Every rule the linter reports, most expensive pattern first. The same text is av
 | [`string-concat-in-loop`](#string-concat-in-loop) | medium | Go, Java, Kotlin, C# |
 | [`deep-copy-in-loop`](#deep-copy-in-loop) | medium | Python, TypeScript |
 | [`membership-in-loop`](#membership-in-loop) | medium | Python, Cython, TypeScript, Java, C#, Ruby, Rust |
-| [`repeated-scan`](#repeated-scan) | medium | TypeScript |
+| [`repeated-scan`](#repeated-scan) | medium | TypeScript, Ruby |
 | [`scalar-sync-in-loop`](#scalar-sync-in-loop) | medium | Python |
 | [`full-sort-for-top-k`](#full-sort-for-top-k) | medium | Python, TypeScript |
 | [`regex-compile-in-loop`](#regex-compile-in-loop) | medium | TypeScript, Go, Java, Rust |

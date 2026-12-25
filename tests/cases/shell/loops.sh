@@ -66,3 +66,19 @@ while read -r path; do
   flags=$((1<<BITS))
   dir=$(dirname "$path") # expect: process-per-item
 done < list
+
+while read -r path; do
+  echo "$(date) done with $path"
+  name=$(basename "$path") # expect: process-per-item
+  if [ -n "$name" ]; then echo "$name"; fi done < list
+name=$(basename "$1")
+
+manual() {
+  cat <<'END-USAGE'
+for details, see the manual
+END-USAGE
+  cat <<\EOF
+for more, see the web
+EOF
+  name=$(basename "$1")
+}

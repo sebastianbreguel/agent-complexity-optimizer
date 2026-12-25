@@ -13,7 +13,8 @@ AGGREGATES = {"sum", "min", "max", "mean", "prod", "nansum", "fsum"}
 SPARSE_CONVERSIONS = {"tocsr", "tocsc", "tocoo", "tolil", "todok", "todense", "toarray"}
 SPARSE_ROW_ATTRIBUTES = {"indices", "indptr"}
 SCALAR_SYNC_METHODS = {"item", "cpu"}
-STACKING_CALLS = {"dstack", "vstack", "column_stack", "stack"}
+# The axis that runs across the stacked arrays; `np.stack` takes its own as an argument.
+STACKED_AXES = {"vstack": {"0"}, "column_stack": {"1", "-1"}, "dstack": {"2", "-1"}}
 STACK_REDUCERS = {"max", "min", "sum"}
 JIT_NAMES = {"njit", "jit"}
 MEMOIZERS = {"cache", "lru_cache", "cached_property"}
@@ -80,8 +81,8 @@ def looks_up_parameter(node: ast.AST, parameters: set[str]) -> bool:
 
 
 def tests_equality(node: ast.Call, mask: ast.AST) -> bool:
-    """`np.all(row == target)` asks whether two arrays are equal; `np.all(points == row, axis=1)` searches the array."""
-    return called_name(node) == "all" and isinstance(mask, ast.Compare) and not axis_of(node, "")
+    """`np.all(row == target)` asks whether two arrays are equal; `np.all(points == row, axis=1)` or `.all(1)` searches the array."""
+    return called_name(node) == "all" and isinstance(mask, ast.Compare) and not axis_of(node, "") and node.args in ([], [mask])
 
 
 def mask_operand(node: ast.Call) -> ast.AST | None:
@@ -149,9 +150,9 @@ def stacks_to_reduce(node: ast.Call) -> bool:
     if called_name(node) not in STACK_REDUCERS or not axis:
         return False
     stacked = node.args[0] if is_array_module_call(node, STACK_REDUCERS) and node.args else getattr(node.func, "value", None)
-    if not isinstance(stacked, ast.Call) or not is_array_module_call(stacked, STACKING_CALLS) or not stacked.args:
+    if not isinstance(stacked, ast.Call) or not is_array_module_call(stacked, {"stack", *STACKED_AXES}) or not stacked.args:
         return False
-    if called_name(stacked) == "stack" and axis != axis_of(stacked, "0"):
+    if axis not in STACKED_AXES.get(called_name(stacked), {axis_of(stacked, "0")}):
         return False  # reduces along the arrays, not across them
     arrays = stacked.args[0]
     return isinstance(arrays, (ast.List, ast.Tuple)) and not any(isinstance(element, ast.Starred) for element in arrays.elts)
@@ -174,10 +175,15 @@ def is_compiler(node: ast.AST, compilers: set[str]) -> bool:
     return bool(compilers) and isinstance(func, (ast.Name, ast.Attribute)) and ast.unparse(func) in compilers
 
 
+def takes_function(node: ast.Call) -> bool:
+    """`njit(kernel)`; not `njit()` or `njit("f8(f8)")`, whose argument is a signature."""
+    return bool(node.args) and not isinstance(node.args[0], ast.Constant)
+
+
 def compiles_function(node: ast.Call, compilers: set[str]) -> bool:
     """`numba.njit(kernel)` or `numba.njit(cache=True)(kernel)`; `numba.njit(cache=True)` alone compiles nothing yet."""
-    configured = isinstance(node.func, ast.Call) and not node.func.args
-    return bool(node.args) and is_compiler(node.func if configured else node, compilers)
+    configured = isinstance(node.func, ast.Call) and not takes_function(node.func)
+    return takes_function(node) and is_compiler(node.func if configured else node, compilers)
 
 
 def compiles_without_cache(node: ast.AST) -> bool:

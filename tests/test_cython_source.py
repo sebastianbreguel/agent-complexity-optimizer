@@ -48,7 +48,7 @@ def test_ctypedef_blocks_dont_hide_the_functions_after_them() -> None:
     assert [node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)] == ["scale"]
 
 
-@pytest.mark.parametrize("repeated", ["except ", "-> int ", "noexcept ", "except + "])
+@pytest.mark.parametrize("repeated", ["except ", "-> int ", "noexcept ", "except + ", "except anogil "])
 def test_corrupt_headers_dont_hang(repeated: str) -> None:
     started = time.perf_counter()
     parse_cython(f"cdef int f(int a) {repeated * 300};\n")
