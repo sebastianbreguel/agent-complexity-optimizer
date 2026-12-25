@@ -157,6 +157,8 @@ def stacks_to_reduce(node: ast.Call) -> bool:
         return False
     if axis not in STACKED_AXES.get(called_name(stacked), {axis_of(stacked, "0")}):
         return False  # reduces along the arrays, not across them
+    if ast.unparse(stacked.func).startswith("torch.") and called_name(node) != "sum":
+        return False  # torch's max and min also return the index, which `torch.maximum` can't
     arrays = stacked.args[0]
     return isinstance(arrays, (ast.List, ast.Tuple)) and not any(isinstance(element, ast.Starred) for element in arrays.elts)
 

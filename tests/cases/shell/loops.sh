@@ -92,3 +92,7 @@ for file in *.log; do
   echo "$file"
 done #every log
 name=$(basename "$1")
+for file in *.log; do
+  done=1
+  name=$(basename "$file") # expect: process-per-item
+done

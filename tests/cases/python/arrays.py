@@ -280,3 +280,8 @@ def rows_present_in_tensor(points, rows):
 def positional_axes(a, b):
     across = np.stack([a, b]).max(0)  # expect: stack-to-reduce
     return across, np.stack([a, b], 1).max(axis=0)
+
+
+def winner_of_two(a, b):
+    values, winner = torch.stack([a, b]).max(dim=0)
+    return values, winner

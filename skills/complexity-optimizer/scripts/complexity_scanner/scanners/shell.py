@@ -6,7 +6,7 @@ from ..findings import MODULE_SCOPE, Finding
 
 COMMAND_START = r"(?:^|[;&|({]|\bdo\b|\bthen\b|\belse\b)\s*"
 LOOP_RE = re.compile(COMMAND_START + r"(for|while|until)\b(?!\s*\((?!\())([^;]*)")  # `for (i = 1; ...)` is awk
-DONE_RE = re.compile(r"^\s*done\b|(?:[;&)}]|\b(?:fi|esac)\s)\s*done\b(?=\s*(?:$|[;|&<>)}\\#]|\d))")  # not `echo "$(date) done"`
+DONE_RE = re.compile(r"^\s*done\b(?!=)|(?:[;&)}]|\b(?:fi|esac)\s)\s*done\b(?=\s*(?:$|[;|&<>)}\\#]|\d))")  # not `echo "$(date) done"`
 # `slug() {`, `function slug() {` or `function slug {`
 FUNCTION_RE = re.compile(r"^\s*(?:function\s+(?=[\w:-]+\s*(?:\(\)\s*)?(?:\{|$))|(?=[\w:-]+\s*\(\)))([A-Za-z_][\w:-]*)")
 COMMENT_RE = re.compile(r"(?:^\s*#|\s#\s).*$")
