@@ -35,11 +35,12 @@ from .render_path import RENDER_SUFFIXES, RENDER_TRANSFORM_RE, render_path_lines
 DOUBLE_QUOTED, SINGLE_QUOTED, BACKTICKS = (rf"{quote}(?:\\.|[^{quote}\\])*{quote}" for quote in "\"'`")
 RAW_BACKTICKS = "`[^`]*`"  # Go: `\` is a whole string
 # JavaScript: the quotes in `/["`]/` open nothing.
-REGEX_LITERAL = r"(?:^\s*|(?<=[=(,:!&|?\[])|(?<=[=(,:&|?] )|(?<==> )|(?<=\breturn ))/(?![/*])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\[])+/"
+REGEX_LITERAL = r"/(?:(?<=^/)|(?<=[=(,:!&|?\[]/)|(?<=[=(,:&|?] /)|(?<==> /)|(?<=\breturn /))(?![/*])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\[])+/"
 # The other languages write `//` and `/* */`.
 LINE_COMMENTS = {".lua": "--.*"} | dict.fromkeys((".py", ".pyx", ".pxi", ".rb", ".r", ".R", ".jl", ".ex", ".exs"), "#.*")
+COMMENT_OPENERS = ("//", "/*", "#", "--")
 TEMPLATE_STRING_SUFFIXES = calls.JS_SUFFIXES | {".go"}
-LEFT_OPEN_RE = re.compile(r"`|(?<![^\s({;,>)])/\*")  # not the `/*` of `image/*` in a text
+LEFT_OPEN_RE = re.compile(r"`|/\*(?<![^\s({;,>)]/\*)")  # not the `/*` of `image/*` in a text
 CLOSED_BY = {"`": "`", "/*": "*/"}
 # Lines starting with these continue a multi-line signature or call instead of closing scopes.
 CONTINUATION_PREFIXES = (")", "]", "})", "}]", "}:")
@@ -250,8 +251,8 @@ def strings_and_comments(suffix: str) -> re.Pattern:
     strings = [DOUBLE_QUOTED, SINGLE_QUOTED, RAW_BACKTICKS if suffix == ".go" else BACKTICKS]
     if suffix in calls.JS_SUFFIXES:
         strings.append(REGEX_LITERAL)
-    comment = LINE_COMMENTS.get(suffix, r"(?<!:)//.*|/\*.*?\*/")  # `https://` opens none
-    return re.compile(rf"(?P<string>{'|'.join(strings)})|{comment}")
+    comment = LINE_COMMENTS.get(suffix, r"//(?<!://).*|/\*.*?\*/")  # `https://` opens none
+    return re.compile("|".join([*strings, comment]))
 
 
 def code_only(line: str, closing: str, suffix: str) -> tuple[str, str]:
@@ -263,7 +264,7 @@ def code_only(line: str, closing: str, suffix: str) -> tuple[str, str]:
         if end == -1:
             return "", closing
         line = line[end + len(closing) :]
-    line = strings_and_comments(suffix).sub(lambda found: '""' if found["string"] else "", line)
+    line = strings_and_comments(suffix).sub(lambda found: "" if found[0].startswith(COMMENT_OPENERS) else '""', line)
     opening = LEFT_OPEN_RE.search(line)
     if opening and suffix not in LINE_COMMENTS and (opening[0] == "/*" or suffix in TEMPLATE_STRING_SUFFIXES):
         return line[: opening.start()], CLOSED_BY[opening[0]]
@@ -643,7 +644,7 @@ def without_comments(lines: list[str], suffix: str) -> list[str]:
     cleaned = []
     closing = ""
     for raw in lines:
-        code, closing = code_only(raw, closing, suffix)
+        code, closing = code_only(raw.strip(), closing, suffix)
         code = code.strip()
         indentation = raw[: len(raw) - len(raw.lstrip(" \t"))]
         cleaned.append("" if code.startswith("#") or not code else indentation + code)
@@ -711,7 +712,7 @@ def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
         chain = chains[-1]
         opened = keyword_loop(line, loops)
         line_loops = [opened] if opened else []
-        if suffix not in CPP_SUFFIXES:
+        if "." in code and suffix not in CPP_SUFFIXES:
             line_loops += callback_loops(line, loops, line_loops, chain)
         found = []
         if loops or line_loops:

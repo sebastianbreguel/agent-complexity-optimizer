@@ -208,7 +208,7 @@ xs.map((x) => xs.map((y) => visit(x, y))); // expect: nested-loop
 /// handle.spawn(async { /* ... */ });
 xs.map((x) => xs.map((y) => visit(x, y))); // expect: nested-loop
 const IMPORTS = [
-  /import [\w{}/*\s,]+ from/gm,
+  /^`{3}import [\w{}/*\s,]+ from/gm,
 ];
 xs.map((x) => xs.map((y) => visit(x, y))); // expect: nested-loop
 const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;

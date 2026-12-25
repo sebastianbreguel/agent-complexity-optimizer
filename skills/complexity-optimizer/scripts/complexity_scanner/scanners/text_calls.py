@@ -105,7 +105,7 @@ def blocking_call_column(code: str, suffix: str, blocking: re.Pattern) -> int | 
 
 def opens_anonymous_function(code: str) -> bool:
     """A function that may run elsewhere, so what is around it says nothing about its body."""
-    return ANONYMOUS_FUNCTION_RE.search(code) is not None and ITERATOR_CLOSURE_RE.search(code) is None
+    return code.endswith("{") and ANONYMOUS_FUNCTION_RE.search(code) is not None and ITERATOR_CLOSURE_RE.search(code) is None
 
 
 def block_text(lines: list[str], start: int, indent: int) -> str:
