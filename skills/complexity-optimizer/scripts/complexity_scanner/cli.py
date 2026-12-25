@@ -7,16 +7,17 @@ from pathlib import Path
 
 from .baseline import mark_new, read_baseline, write_baseline
 from .discovery import DEFAULT_EXCLUDES, changed_source_files, is_generated, is_test_path, list_source_files, read_text
-from .findings import SEVERITY_ORDER, Finding
+from .findings import Finding
 from .ranking import annotate, density, hotspots, rank
-from .report import Report, render_json, render_markdown
+from .report import Report, render_json, render_lines, render_markdown
+from .rules import RULES, SEVERITY_ORDER, render_rule, render_rule_list
 from .scanners import scan_source
 
 
 def parse_args(argv: list[str] | None) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(description="Scan a repository for likely complexity hotspots, ranked by score.")
     parser.add_argument("root", nargs="?", default=".", help="Repository or directory to scan.")
-    parser.add_argument("--format", choices=["markdown", "json"], default="markdown")
+    parser.add_argument("--format", choices=["markdown", "json", "lines"], default="markdown", help="lines: one `path:line` per finding, like a linter.")
     parser.add_argument("--exclude", action="append", default=[], help="Additional directory name to exclude.")
     parser.add_argument("--max-findings", type=int, default=50, help="Findings to list (hotspots and density use all of them).")
     parser.add_argument("--include-tests", action="store_true", help="Also scan test files (skipped by default).")
@@ -26,6 +27,8 @@ def parse_args(argv: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
     )
     parser.add_argument("--baseline", type=Path, metavar="FILE", help="Compare with a baseline written by --write-baseline.")
     parser.add_argument("--write-baseline", type=Path, metavar="FILE", help="Save all current findings as the baseline.")
+    parser.add_argument("--rules", action="store_true", help="List every rule and exit.")
+    parser.add_argument("--explain", choices=sorted(RULES), metavar="RULE", help="Print one rule: example, fix, what to check, and exit.")
     return parser, parser.parse_args(argv)
 
 
@@ -60,6 +63,9 @@ def scan_files(root: Path, paths: list[Path], include_tests: bool) -> ScanResult
 
 def main(argv: list[str] | None = None) -> int:
     parser, args = parse_args(argv)
+    if args.rules or args.explain:
+        print(render_rule(args.explain) if args.explain else render_rule_list())
+        return 0
     root = Path(args.root).resolve()
     if not root.is_dir():
         parser.error(f"{args.root} is not a directory")
@@ -91,7 +97,8 @@ def main(argv: list[str] | None = None) -> int:
         hotspots=hotspots(ranked),
         findings=ranked[: args.max_findings],
     )
-    print(render_json(report) if args.format == "json" else render_markdown(report).rstrip("\n"))
+    render = {"json": render_json, "lines": render_lines, "markdown": render_markdown}[args.format]
+    print(render(report).rstrip("\n"))
 
     if args.fail_on:
         gated = [f for f in ranked if f.status != "known"]

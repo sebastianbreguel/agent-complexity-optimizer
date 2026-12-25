@@ -95,3 +95,51 @@ def retry_loop_is_not_nested(job, max_retries):
         attempts = 0
         while attempts < max_retries:
             attempts += 1
+
+
+_DECORATION_KEYS = ("color", "icon")
+
+
+def private_constant(groups):
+    for group in groups:
+        for key in _DECORATION_KEYS:
+            group.pop(key, None)
+
+
+def small_literal_variable(sides):
+    order = ("base", "branch")
+    for side in sides:
+        for name in order:
+            print(side, name)
+
+
+def advancing_pointer(messages, transitions):
+    idx = 0
+    for message in messages:
+        while idx + 1 < len(transitions) and transitions[idx + 1] <= message:
+            idx += 1
+        print(message, transitions[idx])
+
+
+def restarted_pointer(messages, transitions):
+    for message in messages:
+        idx = 0
+        while idx < len(transitions):  # expect: nested-loop
+            idx += 1
+
+
+async def loaded_in_this_iteration(session, ids):
+    for page in ids:
+        result = await session.execute(statement(page))
+        for row in result.mappings().all():
+            print(row)
+
+
+def statement(page):
+    return page
+
+
+def fixed_pairs(rows):
+    for row in rows:
+        for side, sign in zip(("left", "right"), row.signs):
+            print(side, sign)

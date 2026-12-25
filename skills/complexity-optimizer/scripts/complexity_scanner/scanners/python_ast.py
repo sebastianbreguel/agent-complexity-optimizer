@@ -5,9 +5,11 @@ walks over an outer loop's element (`for cell in row`) don't multiply the cost.
 """
 
 import ast
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 
 from ..findings import MODULE_SCOPE, Finding
+from . import array_patterns as arrays
 from .naming import is_batch_name, is_batch_size_name, is_constant_name, is_hashed_name, is_retry_name, is_sequential_name, name_tokens
 
 # Calls that are I/O whatever the receiver; query-like names need a client-looking receiver or a
@@ -70,6 +72,7 @@ CLIENT_RECEIVER_HINTS = {
 EXACT_CLIENT_RECEIVERS = {"query"}
 CONSTANT_TIME_CONSTRUCTORS = {"set", "frozenset", "dict", "Counter", "defaultdict", "OrderedDict", "range"}
 CONSTANT_TIME_METHODS = {"keys"}
+STRING_RETURNING_CALLS = {"str", "lower", "upper", "strip", "join"}
 CONSTANT_TIME_TYPES = {
     "set",
     "Set",
@@ -98,6 +101,7 @@ BATCH_AWAIT_NAMES = {"gather", "sleep", "wait", "as_completed"}
 # Their `key=` lambda runs once per element, so its body is effectively inside a loop.
 KEY_FUNCTION_CALLS = {"sorted", "sort", "min", "max", "groupby", "nlargest", "nsmallest"}
 DEEP_COPY_NAMES = {"deepcopy"}
+GROWING_METHODS = {"append", "extend", "insert"}
 
 
 @dataclass
@@ -106,6 +110,20 @@ class LoopFrame:
     targets: set[str]
     counts: bool  # grows the cost: not bounded, not a retry, not a walk over an outer element
     per_item: bool = True  # runs once per data element: not a while/pagination, batch, retry or bounded loop
+    fresh: set[str] = field(default_factory=set)  # names reassigned in the body: this iteration's data
+    body: list[ast.stmt] = field(default_factory=list)
+    changing: set[str] = field(default_factory=set)  # targets plus every name the body assigns
+
+
+@dataclass
+class ScopeFacts:
+    """What one function (or the module) does with its names, collected before visiting it."""
+
+    small_literals: set[str]  # `sides = ("base", "branch")`: walking it doesn't grow with input
+    lists: set[str]  # only ever assigned a list: `visited = [start]`
+    index_names: set[str]  # used inside `[...]` or passed to a mask function: `points[members]`
+    top_k_sorts: set[ast.AST]  # `np.argsort` calls whose result is only read as `order[:k]`
+    recursive_parameters: set[str]  # parameters of a function that calls itself
 
 
 def call_name(func: ast.AST) -> str:
@@ -184,6 +202,8 @@ def is_bounded_iterable(node: ast.AST) -> bool:
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
         if node.func.id == "enumerate" and node.args:
             return is_bounded_iterable(node.args[0])
+        if node.func.id == "zip":
+            return any(map(is_bounded_iterable, node.args))  # stops at the shortest
         bounds = [a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, int)]
         if node.func.id == "range" and bounds and len(bounds) == len(node.args):
             try:
@@ -237,6 +257,8 @@ def is_constant_time_value(node: ast.AST, set_returning: frozenset[str] = frozen
         return is_constant_time_value(node.body, set_returning) and is_constant_time_value(node.orelse, set_returning)
     if isinstance(node, (ast.Set, ast.Dict, ast.SetComp, ast.DictComp)):
         return True
+    if isinstance(node, ast.Call) and call_name(node.func) in STRING_RETURNING_CALLS:
+        return True  # `"timeout" in str(error)` searches one text, not a collection
     if isinstance(node, ast.Call):
         name = call_name(node.func)
         return (
@@ -287,6 +309,68 @@ def module_constant_time_names(tree: ast.Module) -> set[str]:
     return names
 
 
+def stored_names(nodes: list[ast.stmt], skip: ast.AST | None = None) -> set[str]:
+    """Names assigned anywhere in `nodes`, except inside `skip`."""
+    names, pending = set(), list(nodes)
+    while pending:
+        node = pending.pop()
+        if node is skip:
+            continue
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.add(node.id)
+        pending += ast.iter_child_nodes(node)
+    return names
+
+
+def calls_itself(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return any(isinstance(node, ast.Call) and call_name(node.func) == function.name for node in ast.walk(function))
+
+
+def is_list_value(node: ast.AST) -> bool:
+    return isinstance(node, (ast.List, ast.ListComp)) or (
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in {"list", "sorted"}
+    )
+
+
+def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> ScopeFacts:
+    values: dict[str, list[ast.AST]] = {}
+    stores: Counter[str] = Counter()
+    loads: Counter[str] = Counter()
+    top_k_reads: Counter[str] = Counter()
+    grown, index_names = set(), set()
+    for node in ast.walk(scope):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            values.setdefault(node.targets[0].id, []).append(node.value)
+        elif isinstance(node, ast.Name):
+            (stores if isinstance(node.ctx, ast.Store) else loads)[node.id] += 1
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.attr in GROWING_METHODS:
+            grown.add(node.value.id)
+        elif isinstance(node, ast.Subscript):
+            index_names |= arrays.names_in(node.slice)
+            if isinstance(node.value, ast.Name) and isinstance(node.ctx, ast.Load) and arrays.keeps_top_k(node.slice):
+                top_k_reads[node.value.id] += 1
+        elif isinstance(node, ast.Call) and node.args and arrays.is_array_module_call(node, arrays.MASK_CALLS):
+            index_names |= arrays.names_in(node.args[0])
+    # Assigned only through plain `name = value`: a loop target or `+=` may hold anything.
+    plain = {name: found for name, found in values.items() if stores[name] == len(found)}
+    recursive = isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) and calls_itself(scope)
+    return ScopeFacts(
+        small_literals={
+            name
+            for name, found in plain.items()
+            if name not in grown and all(isinstance(v, (ast.Tuple, ast.List)) and v.elts and is_bounded_iterable(v) for v in found)
+        },
+        lists={name for name, found in plain.items() if all(is_list_value(v) for v in found)},
+        index_names=index_names,
+        top_k_sorts={
+            found[0]
+            for name, found in plain.items()
+            if len(found) == 1 and call_name(getattr(found[0], "func", found[0])) == "argsort" and 0 < loads[name] == top_k_reads[name]
+        },
+        recursive_parameters={arg.arg for arg in scope.args.args} if recursive else set(),
+    )
+
+
 class PythonVisitor(ast.NodeVisitor):
     def __init__(self, path: str, constant_time_names: set[str], constant_time_attrs: set[str], set_returning: frozenset[str]) -> None:
         self.path = path
@@ -299,6 +383,13 @@ class PythonVisitor(ast.NodeVisitor):
         self.per_element_lambdas: set[ast.Lambda] = set()
         # Calls that run once per page or leave the loop (`return await ...`), not once per element.
         self.single_shot: set[ast.AST] = set()
+        self.numba_compilers: set[str] = set()
+        self.reported_uncached_jit = False
+        self.function_depth = 0
+        self.scopes_compiling_jit: set[str] = set()
+        self.stored_for_reuse: set[ast.AST] = set()  # `KERNELS[key] = numba.njit(f)` or a `global` name: compiled once, kept
+        self.global_names: set[str] = set()
+        self.memoized = False  # inside a function that runs once per distinct arguments (`@functools.cache`)
 
     @property
     def depth(self) -> int:
@@ -310,6 +401,10 @@ class PythonVisitor(ast.NodeVisitor):
 
     def open_targets(self) -> set[str]:
         return {target for frame in self.loops for target in frame.targets}
+
+    def changing_names(self) -> set[str]:
+        """Names with another value on each iteration: `node` in `while node: ...; node = parent[node]` too."""
+        return {name for frame in self.loops for name in frame.changing}
 
     def is_derived(self, node: ast.AST) -> bool:
         """True when `node` comes from an enclosing loop's element, so walking it is not a cross product.
@@ -331,11 +426,27 @@ class PythonVisitor(ast.NodeVisitor):
             return any(root_name(arg) in targets or bool(assigned_names(arg) & targets) for arg in arguments)
         return False
 
+    def holds_iteration_data(self, node: ast.AST) -> bool:
+        """`rows = await load(page)` then `for row in rows`: each iteration walks its own data, not a shared collection."""
+        fresh = {name for frame in self.loops for name in frame.fresh}
+        if isinstance(node, ast.Call) and call_name(node.func) == "range":
+            # `range(indptr[i], indptr[i + 1])` walks one group; `range(i + 1, n)` walks the rest (pairwise).
+            own = fresh | self.open_targets()
+            return len(node.args) > 1 and all(arrays.names_in(bound) & own for bound in node.args[:2])
+        return root_name(node) in fresh or (isinstance(node, ast.Subscript) and bool(arrays.names_in(node.slice) & fresh))
+
+    def is_advancing_pointer(self, loop: ast.While) -> bool:
+        """`while times[i] <= now: i += 1` inside a loop that never resets `i`: O(n + m) over both loops."""
+        moved = arrays.names_in(loop.test) & stored_names(loop.body)
+        return bool(moved) and not moved & (stored_names(self.loops[-1].body, skip=loop) | self.loops[-1].targets)
+
     def is_constant_time(self, node: ast.AST) -> bool:
         if is_constant_time_value(node, self.set_returning) or is_bounded_iterable(node):
             return True
         if isinstance(node, ast.Name):
-            return node.id in self.constant_time_names or is_hashed_name(node.id)
+            if node.id in self.constant_time_names or node.id in self.facts.small_literals:
+                return True
+            return is_hashed_name(node.id) and node.id not in self.facts.lists
         if isinstance(node, ast.Attribute):
             # Attributes are matched by name alone (`self.seen`, `context.render_lines`): fields of this file's classes.
             return node.attr in self.constant_time_attrs or is_hashed_name(node.attr)
@@ -343,17 +454,49 @@ class PythonVisitor(ast.NodeVisitor):
 
     # -- scopes ------------------------------------------------------------
 
+    def visit_Module(self, node: ast.Module) -> None:
+        self.facts = scope_facts(node)
+        self.numba_compilers = arrays.numba_compilers(node)
+        self.generic_visit(node)
+
     def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         # A nested def's body runs when called, not once per iteration of the loop that defines it.
         outer_loops, self.loops = self.loops, []
         outer_names = self.constant_time_names
         params = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
         self.constant_time_names = outer_names | {arg.arg for arg in params if is_constant_time_annotation(arg.annotation)}
+        self.check_jit_decorators(node)
+        outer_facts, self.facts = self.facts, scope_facts(node)
+        outer_memoized = self.memoized
+        self.memoized = outer_memoized or any(arrays.called_name(d) in arrays.MEMOIZERS for d in node.decorator_list)
         self.scopes.append(node.name)
-        self.generic_visit(node)
+        self.function_depth += 1
+        for child in ast.iter_child_nodes(node):
+            if child not in node.decorator_list:
+                self.visit(child)
         self.scopes.pop()
+        self.memoized = outer_memoized
+        self.facts = outer_facts
         self.constant_time_names = outer_names
         self.loops = outer_loops
+        self.function_depth -= 1
+
+    def add_jit_compiled_per_call(self, node: ast.AST) -> None:
+        """Once per enclosing function: its kernels move to module level together."""
+        scope = ".".join(self.scopes)
+        if not self.memoized and scope not in self.scopes_compiling_jit:
+            self.scopes_compiling_jit.add(scope)
+            self.add(node, "jit-compile-per-call")
+
+    def check_jit_decorators(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        for decorator in node.decorator_list:
+            if not arrays.is_compiler(decorator, self.numba_compilers):
+                continue
+            if self.function_depth:
+                self.add_jit_compiled_per_call(decorator)
+            elif arrays.compiles_without_cache(decorator) and not self.reported_uncached_jit:
+                self.reported_uncached_jit = True  # one fix covers the file; a finding per kernel would bury the rest
+                self.add(decorator, "jit-without-cache")
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
@@ -380,14 +523,20 @@ class PythonVisitor(ast.NodeVisitor):
         described_by = targets | identifiers(iterable if iterable is not None else condition)
         retry = any(is_retry_name(name) for name in described_by)
         bounded = iterable is not None and is_bounded_iterable(iterable)
-        counts = not (retry or bounded or (iterable is not None and self.is_derived(iterable)))
+        if iterable is not None:
+            bounded = bounded or (isinstance(iterable, ast.Name) and iterable.id in self.facts.small_literals)
+            follows_outer_loop = self.is_derived(iterable) or self.holds_iteration_data(iterable)
+        else:
+            follows_outer_loop = bool(self.loops) and isinstance(node, ast.While) and self.is_advancing_pointer(node)
+        counts = not (retry or bounded or follows_outer_loop)
         batched = any(is_batch_name(name) for name in targets) or iterates_batches(iterable)
         if counts and self.depth:
             self.add(node, "nested-loop", self.depth + 1)
         if isinstance(iterable, ast.Call) and call_name(iterable.func) in ROW_ITERATORS:
             self.add(node, "dataframe-row-loop", self.depth + 1)
         per_item = kind != "while" and not (batched or retry or bounded)
-        self.loops.append(LoopFrame(kind, targets, counts, per_item))
+        body = node.body if isinstance(node, (ast.For, ast.AsyncFor, ast.While)) else []
+        self.loops.append(LoopFrame(kind, targets, counts, per_item, body=body, changing=targets | stored_names(body)))
 
     def in_per_item_loop(self) -> bool:
         return any(frame.per_item for frame in self.loops)
@@ -427,7 +576,12 @@ class PythonVisitor(ast.NodeVisitor):
 
     # -- statements and expressions -----------------------------------------
 
+    def visit_Global(self, node: ast.Global) -> None:
+        self.global_names |= set(node.names)
+
     def visit_Assign(self, node: ast.Assign) -> None:
+        if any(isinstance(t, ast.Subscript) or (isinstance(t, ast.Name) and t.id in self.global_names) for t in node.targets):
+            self.stored_for_reuse.add(node.value)
         names = {t.id for t in node.targets if isinstance(t, ast.Name)}
         if self.depth and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             if rebuilds_itself(node.targets[0].id, node.value):
@@ -435,6 +589,12 @@ class PythonVisitor(ast.NodeVisitor):
         if self.loops and self.is_derived(node.value):
             # `row = matrix[i]`, `batch = items[i:i + size]`: walking it later is part of this iteration.
             self.loops[-1].targets |= names
+        if self.loops and not isinstance(node.value, ast.Constant):
+            self.loops[-1].fresh |= names
+        if self.depth and names & self.facts.index_names and arrays.compares_array_with_key(node.value, self.changing_names()):
+            self.add(node, "mask-scan-in-loop")
+        if node.value in self.facts.top_k_sorts:
+            self.add(node, "full-sort-for-top-k")
         if any(is_batch_name(name) for name in names):
             self.mark_single_shot(node.value)
         if is_constant_time_value(node.value, self.set_returning):
@@ -472,6 +632,25 @@ class PythonVisitor(ast.NodeVisitor):
                     break
         self.generic_visit(node)
 
+    def visit_Subscript(self, node: ast.Subscript) -> None:
+        if self.depth and arrays.compares_array_with_key(node.slice, self.changing_names()):
+            self.add(node, "mask-scan-in-loop")
+        elif arrays.looks_up_parameter(node.slice, self.facts.recursive_parameters):
+            self.add(node, "mask-scan-in-loop")
+        if isinstance(node.ctx, ast.Load) and arrays.keeps_top_k(node.slice) and arrays.sorts_everything(node.value):
+            self.add(node, "full-sort-for-top-k")
+        self.generic_visit(node)
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if self.depth and node.attr in arrays.SPARSE_ROW_ATTRIBUTES and self.picks_shared_element(node.value):
+            self.add(node, "sparse-convert-in-loop")
+        self.generic_visit(node)
+
+    def picks_shared_element(self, node: ast.AST) -> bool:
+        """`graph[i]`, where `graph` is the same on every iteration and `i` is the loop's element."""
+        targets = self.changing_names()
+        return isinstance(node, ast.Subscript) and root_name(node) not in targets and bool(arrays.names_in(node.slice) & targets)
+
     def visit_Await(self, node: ast.Await) -> None:
         grouped = isinstance(node.value, ast.Call) and call_name(node.value.func) in BATCH_AWAIT_NAMES
         intended = node in self.single_shot or any(is_sequential_name(scope) for scope in self.scopes)
@@ -483,6 +662,11 @@ class PythonVisitor(ast.NodeVisitor):
         name = call_name(node.func)
         if self.depth:
             self.check_call_in_loop(node, name)
+            self.check_array_call_in_loop(node, name)
+        if arrays.stacks_to_reduce(node):
+            self.add(node, "stack-to-reduce")
+        if self.function_depth and node.args and node not in self.stored_for_reuse and arrays.is_compiler(node, self.numba_compilers):
+            self.add_jit_compiled_per_call(node)
         if name == "apply" and any(
             kw.arg == "axis" and isinstance(kw.value, ast.Constant) and kw.value.value in (1, "columns") for kw in node.keywords
         ):
@@ -513,6 +697,29 @@ class PythonVisitor(ast.NodeVisitor):
         elif name in {"index", "count", "remove"} and node.args and not is_string_literal(node.args[0]):
             if not self.is_constant_time(receiver) and not is_string_literal(receiver):
                 self.add(node, "membership-in-loop")
+
+
+    def check_array_call_in_loop(self, node: ast.Call, name: str) -> None:
+        targets = self.changing_names()
+        receiver = node.func.value if isinstance(node.func, ast.Attribute) else None
+        mask = arrays.mask_operand(node)
+        shared_operand = any(not arrays.names_in(arg) & targets for arg in node.args[:2])
+        if mask is not None and arrays.compares_array_with_key(mask, targets):
+            self.add(node, "mask-scan-in-loop")
+        elif arrays.is_array_module_call(node, arrays.SET_CALLS) and len(node.args) > 1 and shared_operand:
+            self.add(node, "mask-scan-in-loop")
+        if name in arrays.AGGREGATES:
+            is_method = receiver is not None and not node.args and not arrays.is_array_module_call(node, arrays.AGGREGATES)
+            subject = receiver if is_method else (node.args[0] if node.args else None)
+            bound = arrays.open_ended_slice_bound(subject) if subject is not None else None
+            if bound is not None and arrays.names_in(bound) & targets and root_name(subject) not in targets:
+                self.add(node, "prefix-rescan-in-loop")
+        if receiver is None or node.args:
+            return
+        if name in arrays.SPARSE_CONVERSIONS and not self.is_derived(receiver) and not self.holds_iteration_data(receiver):
+            self.add(node, "sparse-convert-in-loop")
+        elif name in arrays.SCALAR_SYNC_METHODS and self.picks_shared_element(receiver):
+            self.add(node, "scalar-sync-in-loop")
 
 
 def rebuilds_itself(name: str, value: ast.expr) -> bool:

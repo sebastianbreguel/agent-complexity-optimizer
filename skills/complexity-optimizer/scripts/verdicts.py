@@ -22,7 +22,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from complexity_scanner.findings import KINDS
+from complexity_scanner.rules import RULES
 
 USEFUL = {"confirmed", "fixed"}
 NOT_USEFUL = {"false_positive", "wont_fix"}
@@ -128,8 +128,8 @@ def main() -> int:
             _, kind = split_fingerprint(args.fingerprint)
         except ValueError as exc:
             parser.error(str(exc))
-        if kind not in KINDS:
-            parser.error(f"unknown rule {kind!r}; the scanner's rules are {', '.join(sorted(KINDS))}")
+        if kind not in RULES:
+            parser.error(f"unknown rule {kind!r}; the scanner's rules are {', '.join(sorted(RULES))}")
         record = {"fingerprint": args.fingerprint, "verdict": args.verdict, "ts": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         args.file.parent.mkdir(parents=True, exist_ok=True)
         with args.file.open("a", encoding="utf-8") as out:

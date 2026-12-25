@@ -16,7 +16,7 @@ SEQUENTIAL_TOKENS = {"sequential", "sequentially", "serial", "serially"}
 # `users_by_id`, `tgt_map`, `seenIds`: names people give to dicts/sets, where lookups are O(1).
 HASHED_NAME_TOKENS = {"map", "dict", "set", "lookup", "index", "cache", "registry", "counter", "counts", "seen", "visited"}
 HASHED_PREFIX_TOKENS = {"seen", "visited"}
-UPPER_CONSTANT_RE = re.compile(r"^[A-Z][A-Z0-9_]*[A-Z0-9]$")
+UPPER_CONSTANT_RE = re.compile(r"^_*[A-Z][A-Z0-9_]*[A-Z0-9]$")
 
 
 def name_tokens(name: str) -> list[str]:

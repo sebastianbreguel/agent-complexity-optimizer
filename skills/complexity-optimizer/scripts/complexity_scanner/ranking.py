@@ -4,7 +4,8 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
-from .findings import KINDS, SEVERITY_ORDER, Finding
+from .findings import Finding
+from .rules import RULES, SEVERITY_ORDER
 
 CONFIDENCE_FACTOR = {"high": 1.0, "low": 0.6}
 # Code that runs once (migrations, seeds, scripts) still gets reported, but ranked lower.
@@ -36,11 +37,11 @@ def annotate(findings: list[Finding], lines: list[str]) -> list[Finding]:
         source = lines[finding.line - 1] if 0 < finding.line <= len(lines) else ""
         if SUPPRESS_RE.search(source):
             continue
-        kind = KINDS[finding.kind]
-        finding.severity, finding.message, finding.suggestion = kind.severity, kind.message, kind.suggestion
+        rule = RULES[finding.kind]
+        finding.severity, finding.message, finding.suggestion = rule.severity, rule.message, rule.suggestion
         finding.code = source.strip()[:CODE_SNIPPET_LENGTH]
         finding.context = "one-off" if ONE_OFF_PATH_RE.search(finding.path) else "app"
-        score = kind.weight * finding.depth * CONFIDENCE_FACTOR[finding.confidence]
+        score = rule.weight * finding.depth * CONFIDENCE_FACTOR[finding.confidence]
         finding.score = round(score * (ONE_OFF_FACTOR if finding.context == "one-off" else 1.0), 1)
         kept.append(finding)
     return kept
