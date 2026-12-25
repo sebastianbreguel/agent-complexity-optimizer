@@ -14,6 +14,7 @@ from . import text_calls as calls
 from .line_expressions import (
     ARRAY_LITERAL_RE,
     IDENT_RE,
+    WORD_RE,
     assignment,
     closing_bracket,
     counted_loop_header,
@@ -205,17 +206,24 @@ class TextLoop:
     repeats_pass: bool = False  # `.map(...)` after `.filter(...)`: one more pass over a collection already reported
     fresh: set[str] = field(default_factory=set)  # names assigned in the body: this iteration's data
     first_line: int = 0
+    changed: set[str] | None = None  # read once: a loop of n lines may ask n times
 
     def covers(self, column: int) -> bool:
         return self.body[0] <= column < self.body[1]
 
+    def changed_names(self, lines: list[str]) -> set[str]:
+        if self.changed is None:
+            self.changed = calls.changed_names(calls.block(lines, self.first_line, self.indent))
+        return self.changed
 
-@dataclass(frozen=True)
+
+@dataclass
 class FunctionFrame:
     indent: int
     name: str  # "" for an anonymous one
     is_async: bool
     first_line: int
+    remembers: bool | None = None  # keeps results of earlier calls; read once, like `TextLoop.changed`
 
 
 def code_only(line: str, in_template: bool, suffix: str) -> tuple[str, bool]:
@@ -262,8 +270,8 @@ def function_name(code: str) -> str:
     return "" if name in CONTROL_WORDS else name
 
 
-def keyword_loop(code: str, indent: int, own: set[str]) -> TextLoop | None:
-    """The `for`/`while` this line starts with. `own`: names that hold the enclosing iteration's data."""
+def keyword_loop(code: str, indent: int, enclosing: list[TextLoop]) -> TextLoop | None:
+    """The `for`/`while` this line starts with."""
     keyword = KEYWORD_LOOP_RE.match(code)
     if not keyword:
         return None
@@ -283,7 +291,7 @@ def keyword_loop(code: str, indent: int, own: set[str]) -> TextLoop | None:
         or bool(FIXED_ROUNDS_RE.search(code) or ARRAY_LITERAL_RE.search(code))
         or (header is not None and is_small_literal(header.iterable))
     )
-    follows_outer_loop = header is not None and walks_iteration_data(header.iterable, own)
+    follows_outer_loop = header is not None and follows_loops(header.iterable, enclosing)
     loop_keyword = keyword.group(1) or keyword.group(2)
     return TextLoop(
         indent,
@@ -320,7 +328,7 @@ def callback_loops(code: str, indent: int, enclosing: list[TextLoop], chain: "Ch
                 indent,
                 "",
                 set(names) or (IMPLICIT_BLOCK_PARAMS if call.re is BLOCK_LOOP_RE else set()),
-                counts=not (fixed or walks_iteration_data(receiver, iteration_names(outer))),
+                counts=not (fixed or follows_loops(receiver, outer)),
                 per_item=not (fixed or any(map(is_batch_name, names))),
                 start=start,
                 body=callback_body(code, call),
@@ -361,9 +369,15 @@ def loop_targets(loops: list[TextLoop]) -> set[str]:
     return {target for loop in loops for target in loop.targets}
 
 
-def iteration_names(loops: list[TextLoop]) -> set[str]:
-    """Names that hold the current iteration's data: the loops' elements and what their bodies assigned."""
-    return {name for loop in loops for name in loop.targets | loop.fresh}
+def is_iteration_data(name: str, loops: list[TextLoop]) -> bool:
+    """`name` is an element of one of the loops, or something their bodies assigned."""
+    return any(name in loop.targets or name in loop.fresh for loop in loops)
+
+
+def follows_loops(collection: str, loops: list[TextLoop]) -> bool:
+    """`collection` comes from the current iteration of `loops`, so walking it is not a cross product."""
+    words = {*IDENT_RE.findall(collection), *WORD_RE.findall(collection)}  # `$row` in PHP, `order` of `order$items` in R
+    return walks_iteration_data(collection, {word for word in words if is_iteration_data(word, loops)})
 
 
 def is_per_item(loops: list[TextLoop]) -> bool:
@@ -457,7 +471,7 @@ def line_findings(
     if membership:
         loops = loops_at(membership.start())
         collection = searched_collection(code, membership)
-        if loop_depth(loops) and is_linear(collection, declared) and not walks_iteration_data(collection, iteration_names(loops)):
+        if loop_depth(loops) and is_linear(collection, declared) and not follows_loops(collection, loops):
             found.append(("membership-in-loop", loop_depth(loops)))
     sort = SORT_RE.search(code)
     if sort:
@@ -479,7 +493,7 @@ def line_findings(
             continue
         loops = loops_at(match.start())
         shifted = next(filter(None, match.groups()), "")  # `line = line.slice(1)` trims what this iteration loaded
-        if loop_depth(loops) and shifted not in iteration_names(loops):
+        if loop_depth(loops) and not is_iteration_data(shifted, loops):
             found.append((kind, loop_depth(loops)))
     for kind, column in (
         ("string-concat-in-loop", string_concat(code, context.string_names)),
@@ -506,15 +520,14 @@ def repeated_work(
         loops = loops_at(shared)
         opening = code.find("(", shared.start(), shared.end())
         arguments = code[opening : closing_bracket(code, opening)] if opening != -1 else ""
-        if is_per_item(loops) and not iteration_names(loops) & set(IDENT_RE.findall(arguments)):
+        if is_per_item(loops) and not any(is_iteration_data(name, loops) for name in IDENT_RE.findall(arguments)):
             found.append(("construct-in-loop", max(1, loop_depth(loops))))
     scan = context.repeated_scan.search(code) if context.repeated_scan else None
     if scan:
         loops = loops_at(scan)
         name = next(filter(None, scan.groups()))
-        if loop_depth(loops) and root_word(name) not in iteration_names(loops) and not is_constant_name(name):
-            outermost = loops[0]
-            if not calls.may_change(name, "\n".join(calls.block(lines, outermost.first_line, outermost.indent))):
+        if loop_depth(loops) and not is_iteration_data(root_word(name), loops) and not is_constant_name(name):
+            if name not in loops[0].changed_names(lines):
                 found.append(("invariant-work-in-loop", loop_depth(loops) + 1))
     write = ROW_WRITE_RE.search(code) if context.suffix == ".rb" else None
     if write and write.group(1) in loop_targets(loops_at(write)) and is_per_item(loops_at(write)):
@@ -535,7 +548,9 @@ def function_findings(
     if context.suffix == ".go" and code.startswith("defer ") and loops and loops[-1].indent > innermost.indent:
         found.append(("defer-in-loop", 1))
     if innermost.name and calls.repeats_subproblems(code, innermost.name):
-        if not calls.REMEMBERS_RE.search("\n".join(calls.block(lines, innermost.first_line, innermost.indent))):
+        if innermost.remembers is None:
+            innermost.remembers = bool(calls.REMEMBERS_RE.search(calls.block(lines, innermost.first_line, innermost.indent)))
+        if not innermost.remembers:
             found.append(("exponential-recursion", 1))
     return found
 
@@ -628,7 +643,7 @@ def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
             declared[collection] = linear
 
         chain = chains[-1] if chains else None
-        opened = keyword_loop(code, indent, iteration_names(loops))
+        opened = keyword_loop(code, indent, loops)
         line_loops = [opened] if opened else []
         if suffix not in CPP_SUFFIXES:
             line_loops += callback_loops(code, indent, loops, chain)

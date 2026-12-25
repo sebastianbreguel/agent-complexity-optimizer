@@ -480,9 +480,9 @@ class PythonVisitor(ast.NodeVisitor):
     def open_targets(self) -> set[str]:
         return {target for frame in self.loops for target in frame.targets}
 
-    def changing_names(self) -> set[str]:
-        """Names with another value on each iteration: `node` in `while node: ...; node = parent[node]` too."""
-        return {name for frame in self.loops for name in frame.changing}
+    def changing_names(self, names: set[str]) -> set[str]:
+        """Those of `names` with another value on each iteration: `node` in `while node: ...; node = parent[node]` too."""
+        return {name for name in names if any(name in frame.changing for frame in self.loops)}
 
     def is_derived(self, node: ast.AST) -> bool:
         """True when `node` comes from an enclosing loop's element, so walking it is not a cross product.
@@ -719,7 +719,7 @@ class PythonVisitor(ast.NodeVisitor):
         if self.loops:
             frame = self.loops[-1]
             (frame.restarted if isinstance(node.value, ast.Constant) else frame.fresh).update(names)
-        if self.depth and names & self.facts.index_names and arrays.compares_array_with_key(node.value, self.changing_names()):
+        if self.depth and names & self.facts.index_names and arrays.compares_array_with_key(node.value, self.changing_names(names_in(node.value))):
             self.add(node, "mask-scan-in-loop")
         if node.value in self.facts.top_k_sorts:
             self.add(node, "full-sort-for-top-k")
@@ -803,7 +803,7 @@ class PythonVisitor(ast.NodeVisitor):
             self.add(node, "full-scan-for-first")
         if self.depth and isinstance(node.value, ast.Attribute) and node.value.attr in ROW_ACCESSORS and self.picks_one_row(node):
             self.add(node, "dataframe-row-loop")
-        if self.depth and arrays.compares_array_with_key(node.slice, self.changing_names()):
+        if self.depth and arrays.compares_array_with_key(node.slice, self.changing_names(names_in(node.slice))):
             self.add(node, "mask-scan-in-loop")
         elif arrays.looks_up_parameter(node.slice, self.facts.recursive_parameters):
             self.add(node, "mask-scan-in-loop")
@@ -818,7 +818,7 @@ class PythonVisitor(ast.NodeVisitor):
 
     def picks_shared_element(self, node: ast.AST) -> bool:
         """`graph[i]`, where `graph` is the same on every iteration and `i` is the loop's element."""
-        targets = self.changing_names()
+        targets = self.changing_names(names_in(node))
         return isinstance(node, ast.Subscript) and root_name(node) not in targets and bool(names_in(node.slice) & targets)
 
     def picks_one_row(self, node: ast.Subscript) -> bool:
@@ -895,7 +895,7 @@ class PythonVisitor(ast.NodeVisitor):
         path = calls.imported_path(node.func, self.imports)
         if self.in_per_item_loop() and not self.leaving_loop:
             shared = path in calls.SHARED_CLIENTS or calls.is_connect_function(path)
-            if path in calls.EXECUTORS or (shared and not names_in(node) & self.changing_names()):
+            if path in calls.EXECUTORS or (shared and not self.changing_names(names_in(node))):
                 self.add(node, "construct-in-loop")
         collection = calls.aggregated_collection(node)
         parses = calls.is_parser(path) and bool(node.args) and all(map(self.is_invariant, node.args))
@@ -910,10 +910,10 @@ class PythonVisitor(ast.NodeVisitor):
         if self.leaving_loop or not calls.is_pure(node):
             return False
         read = calls.paths_read(node)
-        return not any(read & (frame.changing | frame.mutated) for frame in self.loops)
+        return not self.changing_names(read) and not any(read & frame.mutated for frame in self.loops)
 
     def check_array_call_in_loop(self, node: ast.Call, name: str) -> None:
-        targets = self.changing_names()
+        targets = self.changing_names(names_in(node))
         receiver = node.func.value if isinstance(node.func, ast.Attribute) else None
         mask = arrays.mask_operand(node)
         shared_operand = any(not names_in(arg) & targets for arg in node.args[:2])

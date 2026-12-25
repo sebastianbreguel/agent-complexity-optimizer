@@ -27,6 +27,10 @@ export function prices(rows: Row[], locale: string, options: Options) {
   });
 }
 
+export function otherVariable(rows: Row[], $row: string) {
+  return rows.map((row) => new Intl.NumberFormat($row).format(row.price)); // expect: construct-in-loop
+}
+
 export function perLocale(locales: string[], names: string[], locale: string) {
   names.sort((a, b) => a.localeCompare(b, locale)); // expect: construct-in-loop
   names.sort((a, b) => a.localeCompare(b));

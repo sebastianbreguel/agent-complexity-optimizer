@@ -1,7 +1,6 @@
 """Line patterns for calls that block, repeat or overbuild. text_heuristics decides when each one applies."""
 
 import re
-from collections.abc import Iterator
 
 from .line_expressions import closing_bracket, split_arguments
 
@@ -66,6 +65,12 @@ FULL_FILTERS = [
 # `n - 1`, `row + 1`: a subproblem one step away from this one.
 STEP_ARGUMENT_RE = re.compile(r"\w+\s*[-+]\s*\d+")
 BRANCH_RE = re.compile(r"\?|;|(?<!:):(?!:)|\belse\b")
+# The lookaheads leave the next comma or bracket in place, so `f(xs, ys)` yields both names.
+CHANGED_NAME_RE = re.compile(
+    r"(?<![\w$.])([\w$.]+)(?=\s*(?:[-+*/|&]?=(?![=>~])|<<|\[[^\]]*\]\s*[-+]?=(?!=)"
+    r"|\.(?:push|pop|shift|unshift|splice|sort|reverse|fill|add|delete|clear|set|append|remove\w*|insert|Add\w*|Remove\w*|Clear|concat)\b))"
+    r"|(?:(?<!Set)\(|,)\s*([\w$.]+)(?=\s*[,)])"
+)
 REMEMBERS_RE = re.compile(r"memo|cache|seen|visited|\]\s*=[^=]|\.(?:set|put|add|insert)\(", re.IGNORECASE)
 
 RANDOM_KEY_RE = re.compile(r"\bkey=\{\s*(?:Math\.random|uuid(?:v4)?|nanoid|crypto\.randomUUID|Date\.now)\(\)")
@@ -85,13 +90,12 @@ def blocks_event_loop(code: str, suffix: str, blocking: re.Pattern) -> bool:
     return bool(match) and not (suffix == ".rs" and code[: match.start()].rstrip().endswith("||"))
 
 
-def block(lines: list[str], start: int, indent: int) -> Iterator[str]:
+def block(lines: list[str], start: int, indent: int) -> str:
     """The header at line number `start` and the deeper-indented lines below it."""
-    yield lines[start - 1]
-    for line in lines[start:]:
-        if line.strip() and len(line) - len(line.lstrip(" \t")) <= indent:
-            return
-        yield line
+    end = start
+    while end < len(lines) and (not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip(" \t")) > indent):
+        end += 1
+    return "\n".join(lines[start - 1 : end])
 
 
 def repeats_subproblems(code: str, function: str) -> bool:
@@ -106,17 +110,9 @@ def repeats_subproblems(code: str, function: str) -> bool:
     return False
 
 
-def may_change(name: str, text: str) -> bool:
-    """`text` assigns `name`, calls a method that changes it, or hands it to a function that could."""
-    variable = rf"(?<![\w$.]){re.escape(name)}"
-    return bool(
-        re.search(
-            rf"{variable}\s*(?:[-+*/|&]?=(?![=>~])|<<|\[[^\]]*\]\s*[-+]?=(?!=)"
-            rf"|\.(?:push|pop|shift|unshift|splice|sort|reverse|fill|add|delete|clear|set|append|remove\w*|insert|Add\w*|Remove\w*|Clear|concat)\b)"
-            rf"|(?<!Set)\(\s*{re.escape(name)}\s*[,)]|,\s*{re.escape(name)}\s*[,)]",
-            text,
-        )
-    )
+def changed_names(text: str) -> set[str]:
+    """The variables `text` assigns, calls a method that changes them on, or hands to a function that could change them."""
+    return {written or argument for written, argument in CHANGED_NAME_RE.findall(text)}
 
 
 def keeps_only_first(code: str, filtering: re.Pattern, reads_first: re.Pattern) -> bool:
