@@ -215,3 +215,8 @@ def routes(n):
 @cached(ttl=60)
 def steps(n):
     return steps(n - 1) + steps(n - 2)
+
+def sides_of_rows(rows):
+    sides = ("left", "right")
+    print([(side, row) for side, row in product(sides, rows)])
+    print([pair for pair in combinations(sides, 2)])

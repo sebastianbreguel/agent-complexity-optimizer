@@ -194,3 +194,11 @@ export function itemsOnOneLine(orders: Order[]) {
   for (const order of orders) order.items.forEach((item) => print(item));
   for (const order of orders) { order.items.forEach((item) => print(item)); }
 }
+
+export function tenRounds(rows: Row[]) {
+  for (const row of rows) {
+    for (let digit = 0; digit < 10; digit++) {
+      print(row, digit);
+    }
+  }
+}

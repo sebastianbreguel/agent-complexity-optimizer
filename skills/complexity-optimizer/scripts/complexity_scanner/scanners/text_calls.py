@@ -2,8 +2,8 @@
 
 import re
 
-from .line_expressions import closing_bracket, split_arguments
-from .naming import MEMORY_NAME
+from .line_expressions import IDENT_RE, closing_bracket, split_arguments
+from .naming import is_memory_name
 
 JS_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
 JSX_SUFFIXES = {".jsx", ".tsx"}
@@ -26,6 +26,8 @@ ASYNC_RE = re.compile(r"\basync\b|\bsuspend\s+fun\b")
 ANONYMOUS_FUNCTION_RE = re.compile(
     r"(?:=>|\bfunc\s*\([^{]*|\bfunction\s*\*?\s*\([^{]*|(?:\bmove\s*|[(,=]\s*)\|[^|]*\|(?:\s*->[^{]*)?)\s*\{$"
 )
+# `.map(|path| {`: Rust runs it in place. Any other closure may be handed to a thread: `spawn_blocking(move || {`.
+ITERATOR_CLOSURE_RE = re.compile(r"\.(?:map|filter|filter_map|flat_map|for_each)\(\s*(?:move\s*)?\|[^|]*\|(?:\s*->[^{]*)?\s*\{?$")
 
 # Built to be shared: they own a connection pool or load locale and pattern data.
 SHARED_OBJECTS = [
@@ -67,6 +69,8 @@ FULL_FILTERS = [
 
 # `n - 1`, `row + 1`: a subproblem one step away from this one.
 STEP_ARGUMENT_RE = re.compile(r"\w+\s*[-+]\s*\d+")
+LITERAL_RE = re.compile(r'""|\d[\w.]*|true|false|null|nil|None|undefined')
+BUILDS_TEXT_RE = re.compile(r'\+\s*""|""\s*\+')
 SHIFTED_VARIABLE_RE = re.compile(r"(\w+)\s*(?:[-+].*)?")  # `n`, `n - 1`, `room - sizes[i]`
 BRANCH_RE = re.compile(r"\?|;|(?<!:):(?!:)|\belse\b")
 # The lookaheads leave the next comma or bracket in place, so `f(xs, ys)` yields both names.
@@ -75,7 +79,7 @@ CHANGED_NAME_RE = re.compile(
     r"|\.(?:push|pop|shift|unshift|splice|sort|reverse|fill|add|delete|clear|set|append|remove\w*|insert|Add\w*|Remove\w*|Clear|concat)\b))"
     r"|(?:(?<!Set)\(|,)\s*([\w$.]+)(?=\s*[,)])"
 )
-REMEMBERS_RE = re.compile(MEMORY_NAME + r"|\]\s*=[^=]|\.(?:set|put|add|insert)\(", re.IGNORECASE)
+STORES_RESULT_RE = re.compile(r"\]\s*=[^=]|\.(?:set|put|add|insert)\(", re.IGNORECASE)
 
 RANDOM_KEY_RE = re.compile(r"\bkey=\{\s*(?:Math\.random|uuid(?:v4)?|nanoid|crypto\.randomUUID|Date\.now)\(\)")
 INLINE_CONTEXT_RE = re.compile(r"<[\w.]+\.Provider\s+value=\{\s*[{\[]")
@@ -88,10 +92,18 @@ CPP_COPIED_ELEMENT_RE = re.compile(
 )
 
 
-def blocks_event_loop(code: str, suffix: str, blocking: re.Pattern) -> bool:
+def blocking_call_column(code: str, suffix: str, blocking: re.Pattern) -> int | None:
     match = blocking.search(code)
-    # Rust hands blocking work to a thread as a closure: `spawn_blocking(move || std::fs::read(path))`.
-    return bool(match) and not (suffix == ".rs" and code[: match.start()].rstrip().endswith("|"))
+    if match is None:
+        return None
+    before = code[: match.start()].rstrip()
+    handed_to_thread = suffix == ".rs" and before.endswith("|") and not ITERATOR_CLOSURE_RE.search(before)
+    return None if handed_to_thread else match.start()
+
+
+def opens_anonymous_function(code: str) -> bool:
+    """A function that may run elsewhere, so what is around it says nothing about its body."""
+    return ANONYMOUS_FUNCTION_RE.search(code) is not None and ITERATOR_CLOSURE_RE.search(code) is None
 
 
 def block_text(lines: list[str], start: int, indent: int) -> str:
@@ -109,14 +121,25 @@ def repeats_subproblems(code: str, function: str) -> bool:
     call = re.compile(rf"(?<![\w.])(?:this\.|self\.|Self::)?{re.escape(function)}\(")
     for branch in BRANCH_RE.split(code):
         arguments = [split_arguments(branch, match.end() - 1) for match in call.finditer(branch)]
-        subproblems = [tuple(map(without_step, given)) for given in arguments if any(map(STEP_ARGUMENT_RE.fullmatch, given))]
+        # Text is blanked, so `text + "a"` and `text + "b"` look the same: a call that builds text proves nothing.
+        comparable = [given for given in arguments if any(map(STEP_ARGUMENT_RE.fullmatch, given)) and not any(map(BUILDS_TEXT_RE.search, given))]
+        subproblems = [tuple(map(without_step, given)) for given in comparable]
         if len(set(subproblems)) < len(subproblems):
             return True
     return False
 
 
+def remembers_results(function_text: str) -> bool:
+    """It fills in a table, or a name says that it keeps earlier results."""
+    return bool(STORES_RESULT_RE.search(function_text)) or any(map(is_memory_name, IDENT_RE.findall(function_text)))
+
+
 def without_step(argument: str) -> str:
-    """`n - 1` -> "n": `f(n - 1)` and `f(n - 2)` meet again, `f(node.left, depth + 1)` and `f(node.right, depth + 1)` never do."""
+    """`n - 1` -> "n": `f(n - 1)` and `f(n - 2)` meet again, `f(node.left, depth + 1)` and `f(node.right, depth + 1)` never do.
+
+    `f(n - 1, true)` and `f(n - 1, false)` do too: a literal takes few values."""
+    if LITERAL_RE.fullmatch(argument):
+        return "literal"
     shifted = SHIFTED_VARIABLE_RE.fullmatch(argument)
     return shifted.group(1) if shifted else argument
 
@@ -126,8 +149,10 @@ def changed_names(text: str) -> set[str]:
     return {written or argument for written, argument in CHANGED_NAME_RE.findall(text)}
 
 
-def keeps_only_first(code: str, filtering: re.Pattern, reads_first: re.Pattern) -> bool:
-    return any(reads_first.match(code, closing_bracket(code, match.end() - 1) + 1) for match in filtering.finditer(code))
+def filter_for_first_column(code: str, filtering: re.Pattern, reads_first: re.Pattern) -> int | None:
+    """Where `users.filter(...)[0]` starts filtering."""
+    columns = (match.start() for match in filtering.finditer(code) if reads_first.match(code, closing_bracket(code, match.end() - 1) + 1))
+    return next(columns, None)
 
 
 def full_filter(suffix: str) -> tuple[re.Pattern, re.Pattern] | None:

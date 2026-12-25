@@ -2,6 +2,7 @@
 
 import heapq
 import json
+import pickle
 from collections import Counter
 
 import pandas as pd
@@ -136,3 +137,24 @@ def through_closure(xs, limit):
         keep(x)
         if max(best) > limit:
             break
+
+def own_copy_with_the_row(rows, blob):
+    for row in rows:
+        state = pickle.loads(blob)
+        state.add(row)
+        print(state)
+
+def withdraw_and_share(accounts, fee):
+    for account in accounts:
+        account.withdraw(fee)
+        print(account.balance / sum(a.balance for a in accounts))  # expect: nested-loop
+
+
+def longest_first(names):
+    for name in names:
+        print(name.strip(), max(names))  # expect: invariant-work-in-loop
+
+def same_file_for_every_name(path, names):
+    for name in names:
+        frame = pd.read_csv(path)  # expect: invariant-work-in-loop
+        print(frame[name])

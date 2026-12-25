@@ -105,3 +105,31 @@ def grid_paths(row_index, column):
 
 def tilings(node, n):
     return tilings(node.next, n - 1) + tilings(node.next, n - 2)  # expect: exponential-recursion
+
+def packings(n, memory_limit):
+    if n < 2:
+        return memory_limit
+    return packings(n - 1, memory_limit) + packings(n - 2, memory_limit)  # expect: exponential-recursion
+
+
+def paths(n, unseen):
+    if n < 2:
+        return unseen
+    return paths(n - 1, unseen) + paths(n - 2, unseen)  # expect: exponential-recursion
+
+def words(size, text):
+    if size == 0:
+        return [text]
+    return words(size - 1, text + "a") + words(size - 1, text + "b")
+
+
+def flooded_area(row, column, filled):
+    if (row, column) in filled:
+        return 0
+    filled.add((row, column))
+    return 1 + flooded_area(row + 1, column, filled) + flooded_area(row - 1, column, filled)
+
+def best(day, holding, prices):
+    if day == len(prices):
+        return 0
+    return max(best(day + 1, True, prices), best(day + 1, False, prices))  # expect: exponential-recursion

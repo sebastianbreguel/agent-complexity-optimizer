@@ -285,3 +285,12 @@ def positional_axes(a, b):
 def winner_of_two(a, b):
     values, winner = torch.stack([a, b]).max(dim=0)
     return values, winner
+
+
+@never_cache
+def report_view(request, xs):
+    @numba.njit  # expect: jit-compile-per-call
+    def total(values):
+        return values.sum()
+
+    return total(xs)

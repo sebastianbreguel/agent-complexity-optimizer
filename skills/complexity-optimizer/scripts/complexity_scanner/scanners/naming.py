@@ -22,8 +22,7 @@ HASHED_PREFIX_TOKENS = {"seen", "visited"}
 # Singular names people give to one text, where `includes` looks for a substring.
 TEXT_NAME_TOKENS = {"text", "string", "str", "name", "path", "url", "line", "content", "message", "html", "title", "label", "word", "filename"}
 # `memo`, `price_cache`, `seenIds`: a function that uses one keeps the results of earlier calls.
-MEMORY_NAME = "memo|cache|seen|visited"
-MEMORY_NAME_RE = re.compile(MEMORY_NAME, re.IGNORECASE)
+MEMORY_TOKENS = {"memo", "memoize", "memoized", "cache", "cached", "seen", "visited"}
 UPPER_CONSTANT_RE = re.compile(r"^_*[A-Z][A-Z0-9_]*[A-Z0-9]$")
 
 
@@ -35,6 +34,10 @@ def name_tokens(name: str) -> list[str]:
 def is_hashed_name(name: str) -> bool:
     tokens = name_tokens(name)
     return bool(tokens) and (tokens[-1] in HASHED_NAME_TOKENS or tokens[0] in HASHED_PREFIX_TOKENS or "by" in tokens[1:-1])
+
+
+def is_memory_name(name: str) -> bool:
+    return bool(MEMORY_TOKENS & set(name_tokens(name)))
 
 
 def is_text_name(name: str) -> bool:

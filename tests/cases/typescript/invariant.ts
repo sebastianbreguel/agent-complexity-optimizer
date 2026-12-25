@@ -19,3 +19,10 @@ export function growing(rows: Row[], values: number[], fixed: number[]) {
   }
   fixed.push(1);
 }
+
+export function shares(rows: Row[], values: number[]) {
+  for (const row of rows) {
+    // share of max(values)
+    print(row.value / Math.max(...values)); // expect: invariant-work-in-loop
+  }
+}

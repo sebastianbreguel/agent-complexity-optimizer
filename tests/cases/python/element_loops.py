@@ -173,3 +173,18 @@ def weight_per_target(targets, weights, n_vertices):
     for i, target in enumerate(targets):  # expect: array-element-loop
         total[target] += weights[i] * 2
     return total
+
+
+def gathered(values: np.ndarray, order):
+    out = np.zeros(len(order))
+    for i, j in enumerate(order):  # expect: array-element-loop
+        out[i] = values[j]
+    return out
+
+
+def nothing_to_unpack(rows, start):
+    out = np.zeros(len(rows))
+    for () in enumerate(rows):
+        i = key = start
+        out[i] = rows[key]
+    return out

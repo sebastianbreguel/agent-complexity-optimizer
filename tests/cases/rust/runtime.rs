@@ -27,3 +27,18 @@ async fn offloaded(path: String) {
     });
     std::thread::sleep(PAUSE); // expect: blocking-call-in-async
 }
+
+fn ten_rounds(rows: &[Row]) {
+    for row in rows {
+        for digit in 0..10 {
+            print(row, digit);
+        }
+    }
+}
+
+async fn read_all(paths: &[String]) {
+    let texts = paths.iter().map(|path| std::fs::read_to_string(path)); // expect: blocking-call-in-async
+    let sizes = paths.iter().map(|path| {
+        std::fs::read(path) // expect: blocking-call-in-async
+    });
+}

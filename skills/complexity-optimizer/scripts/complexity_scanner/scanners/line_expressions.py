@@ -26,9 +26,11 @@ COUNTED_LOOP_RE = re.compile(r"\bfor\s*\(?[^;=]*?([A-Za-z_$][\w$]*)\s*:?=[^;]*;(
 ARRAY_LITERAL_RE = re.compile(r"(?:\bnew\s*\w*\s*\[\]|\[\][\w.*]+)\s*\{[^{}]*\}")
 LIST_FACTORY_RE = re.compile(r"(?:listOf|setOf|arrayOf|List\.of|Set\.of|Arrays\.asList)(?=\()")
 # `0..3`, `1 to 3`, R `1:3`, and the `3` of `3.times` or Go `range 3`.
-SMALL_RANGE_RE = re.compile(r"(?:\d+\s*(?:\.\.[.=<]?|:|\bto\b|\buntil\b)\s*)?\d")
+LITERAL_RANGE_RE = re.compile(r"(?:\d+\s*(?:\.\.[.=<]?|:|\bto\b|\buntil\b)\s*)?(\d+)")
 # `const std::string& x` declares `x`: a word before `::`, `<`, `&`, `*` or another word is a keyword or a type.
 DECLARED_NAME_RE = re.compile(r"[A-Za-z_$][\w$]*(?![\w$])(?!\s*(?:::|[<&*])|\s+[\w$\[{(])")
+
+CAST_RE = re.compile(r"\s+as\b.*")  # Swift `for case let section as Section in sections`
 
 # Bounds of a range, not data to walk: `xs.slice(i + 1)` is the rest of the collection (pairwise, quadratic).
 RANGE_CALLS = {"range", "slice", "subList", "subarray", "skip", "Skip", "drop", "dropFirst", "suffix", "min", "max", "seq", "seq_len", "until", "step"}
@@ -85,10 +87,15 @@ def root_word(expression: str) -> str:
     return match.group(1) if match else ""
 
 
+def runs_few_rounds(literal_range: re.Match | None) -> bool:
+    """The only group that matched is the last number of a loop written with literals: `0..3`, `i < 3;`."""
+    return literal_range is not None and int(literal_range[literal_range.lastindex]) <= BOUNDED_ITERATION_LIMIT
+
+
 def is_small_literal(expression: str) -> bool:
     """`["base", "head"]` or `0..3`: walking it doesn't grow with input."""
     text = expression.strip().lstrip("&")
-    if SMALL_RANGE_RE.fullmatch(text):
+    if runs_few_rounds(LITERAL_RANGE_RE.fullmatch(text)):
         return True
     factory = LIST_FACTORY_RE.match(text)
     opening = factory.end() if factory else 0
@@ -140,7 +147,8 @@ def loop_header(code: str) -> LoopHeader | None:
     for pattern in FOREACH_RES:
         match = pattern.search(code)
         if match:
-            return LoopHeader(set(DECLARED_NAME_RE.findall(match["targets"])), until_header_end(match["iterable"]))
+            targets = CAST_RE.sub("", match["targets"])
+            return LoopHeader(set(DECLARED_NAME_RE.findall(targets)), until_header_end(match["iterable"]))
     return None
 
 

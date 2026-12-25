@@ -17,3 +17,17 @@ export function depth(node: Node): number {
 export function countdown(n: number): number {
   return n % 2 ? countdown(n - 1) : countdown(n - 2);
 }
+
+// TODO: memoize this, it is slow without a cache
+export function ways(n: number): number {
+  // no cache yet
+  return n < 2 ? 1 : ways(n - 1) + ways(n - 2); // expect: exponential-recursion
+}
+
+export function words(size: number, text: string): string[] {
+  return size === 0 ? [text] : words(size - 1, text + 'a').concat(words(size - 1, text + 'b'));
+}
+
+export function best(day: number, holding: boolean): number {
+  return day === 0 ? 0 : Math.max(best(day - 1, true), best(day - 1, false)); // expect: exponential-recursion
+}

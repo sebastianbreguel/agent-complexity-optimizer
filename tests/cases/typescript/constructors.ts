@@ -16,3 +16,12 @@ export function perLocale(locales: string[], names: string[], locale: string) {
   names.sort((a, b) => a.localeCompare(b));
   return locales.map((each) => new Intl.NumberFormat(each));
 }
+
+export function formatted(rows: Row[]) {
+  return rows.map((row) => {
+    const format = new Intl.NumberFormat('en', { // expect: construct-in-loop
+      style: 'currency', // same for every row
+    });
+    return format.format(row.price);
+  });
+}

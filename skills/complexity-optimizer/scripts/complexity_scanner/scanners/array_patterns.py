@@ -36,14 +36,14 @@ def called_name(node: ast.AST) -> str:
     return call_name(node.func if isinstance(node, ast.Call) else node)
 
 
-def is_array_call(node: ast.AST) -> bool:
-    """`np.zeros(n)`, `np.sort(xs)`."""
+def is_array_module_call(node: ast.AST) -> bool:
+    """Any function of an array module: `np.zeros(n)`, `np.max(xs)`."""
     func = node.func if isinstance(node, ast.Call) else None
     return isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in ARRAY_MODULES
 
 
-def is_array_module_call(node: ast.Call, names: set[str]) -> bool:
-    return call_name(node.func) in names and is_array_call(node)
+def calls_array_function(node: ast.Call, names: set[str]) -> bool:
+    return call_name(node.func) in names and is_array_module_call(node)
 
 
 def mask_comparisons(node: ast.AST) -> Iterator[ast.Compare]:
@@ -91,7 +91,7 @@ def tests_equality(node: ast.Call, mask: ast.AST) -> bool:
 
 def mask_operand(node: ast.Call) -> ast.AST | None:
     """The mask in `np.sum(labels == i)`, `(labels == i).sum()` or `np.where(labels == i)`."""
-    if is_array_module_call(node, MASK_CALLS) and node.args:
+    if calls_array_function(node, MASK_CALLS) and node.args:
         return node.args[0]
     if isinstance(node.func, ast.Attribute) and node.func.attr in MASK_METHODS:
         return node.func.value
@@ -141,12 +141,12 @@ def sorts_everything(node: ast.AST) -> bool:
         return False
     if isinstance(node.func, ast.Name):
         return node.func.id == "sorted"
-    return called_name(node) == "argsort" or is_array_module_call(node, {"sort"})
+    return called_name(node) == "argsort" or calls_array_function(node, {"sort"})
 
 
 def axis_of(node: ast.Call, default: str) -> str:
     """The axis of `np.all(x, 1)`, `x.all(1)` or `x.all(axis=1)`; torch spells it `dim`."""
-    positional = node.args[1:2] if is_array_module_call(node, {called_name(node)}) else node.args[:1]
+    positional = node.args[1:2] if is_array_module_call(node) else node.args[:1]
     named = [keyword.value for keyword in node.keywords if keyword.arg in ("axis", "dim")]
     return next(map(ast.unparse, named + positional), default)
 
@@ -156,8 +156,8 @@ def stacks_to_reduce(node: ast.Call) -> bool:
     axis = axis_of(node, "")
     if called_name(node) not in STACK_REDUCERS or not axis:
         return False
-    stacked = node.args[0] if is_array_module_call(node, STACK_REDUCERS) and node.args else getattr(node.func, "value", None)
-    if not isinstance(stacked, ast.Call) or not is_array_module_call(stacked, {"stack", *STACKED_AXES}) or not stacked.args:
+    stacked = node.args[0] if calls_array_function(node, STACK_REDUCERS) and node.args else getattr(node.func, "value", None)
+    if not isinstance(stacked, ast.Call) or not calls_array_function(stacked, {"stack", *STACKED_AXES}) or not stacked.args:
         return False
     if axis not in STACKED_AXES.get(called_name(stacked), {axis_of(stacked, "0")}):
         return False  # reduces along the arrays, not across them

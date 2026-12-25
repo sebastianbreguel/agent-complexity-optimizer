@@ -42,3 +42,9 @@ def rounds(rows)
     end
   end
 end
+
+def ten_rounds(rows)
+  rows.each do |row|
+    10.times { |digit| print(row, digit) }
+  end
+end

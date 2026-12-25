@@ -38,31 +38,46 @@ def test_multiline_template_is_skipped():
 
 
 @pytest.mark.parametrize(
-    ("rule", "python", "typescript"),
+    ("rule", "depth", "python", "typescript"),
     [
         (
             "blocking-call-in-async",
+            1,
             "import time\nasync def f(rows):\n    for row in rows:\n        time.sleep(1)\n",
             "async function f(rows) {\n  for (const row of rows) {\n    readFileSync(path);\n  }\n}\n",
         ),
         (
             "full-scan-for-first",
+            1,
             "for row in rows:\n    print([x for x in xs if x.ok][0])\n",
             "for (const row of rows) {\n  print(xs.filter((x) => x.ok)[0]);\n}\n",
         ),
         (
+            "full-scan-for-first",
+            2,
+            "for row in rows:\n    first = [[x for x in xs if x.key == key][0] for key in keys]\n",
+            "for (const row of rows) {\n  const first = keys.map((key) => xs.filter((x) => x.key === key)[0]);\n}\n",
+        ),
+        (
+            "blocking-call-in-async",
+            2,
+            "import time\nasync def f(rows):\n    for row in rows:\n        for x in xs: time.sleep(1)\n",
+            "async function f(rows) {\n  for (const row of rows) {\n    for (const x of xs) { readFileSync(x); }\n  }\n}\n",
+        ),
+        (
             "full-sort-for-top-k",
+            1,
             "for row in rows:\n    print(sorted(row.xs)[:3])\n",
             "for (const row of rows) {\n  print(row.xs.sort().slice(0, 3));\n}\n",
         ),
     ],
-    ids=lambda value: value if "\n" not in value else "",
+    ids=lambda value: "" if "\n" in str(value) else str(value),
 )
-def test_loop_depth_is_the_same_in_every_language(rule: str, python: str, typescript: str) -> None:
+def test_loop_depth_is_the_same_in_every_language(rule: str, depth: int, python: str, typescript: str) -> None:
     depths = [
         finding.depth
         for suffix, text in ((".py", python), (".ts", typescript))
         for finding in scan_source("sample" + suffix, suffix, text, text.splitlines())
         if finding.kind == rule
     ]
-    assert depths == [1, 1]
+    assert depths == [depth, depth]

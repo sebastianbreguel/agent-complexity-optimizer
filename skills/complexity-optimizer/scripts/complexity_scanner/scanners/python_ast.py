@@ -153,16 +153,26 @@ class LoopFrame:
         return calls.mutated_paths(self.nodes)
 
     @cached_property
-    def customized(self) -> set[str]:
-        return calls.customized_names(self.nodes)
+    def edited(self) -> set[str]:
+        """Names whose content the body certainly edits; `mutated` also has what an unknown call may change."""
+        return calls.edited_names(self.nodes)
 
     @cached_property
     def written_fields(self) -> set[str]:
         return calls.element_fields(self.nodes, self.targets, ast.Store)
 
+    @cached_property
+    def calls_element_methods(self) -> bool:
+        """`account.withdraw(fee)`: it may change any field."""
+        return bool(calls.changed_receivers(self.nodes) & self.targets)
+
     def changes_elements(self, node: ast.AST) -> bool:
         """`account.balance -= fee` in a loop over `accounts`, when `node` reads the balance of every account."""
-        if not self.written_fields or not calls.paths_read(self.iterable) & calls.paths_read(node):
+        if self.iterable is None or not calls.paths_read(self.iterable) & calls.paths_read(node):
+            return False
+        if self.calls_element_methods:
+            return True
+        if not self.written_fields:
             return False
         read = calls.element_fields(ast.walk(node), calls.bound_names(node), ast.Load)
         return not read or bool(read & self.written_fields)
@@ -178,7 +188,7 @@ class ScopeFacts:
     immutable: dict[str, str]  # rule for growing it with `+=`: `body = b""` copies on every append, and so does a tuple
     index_names: set[str]  # used inside `[...]` or passed to a mask function: `points[members]`
     top_k_sorts: set[ast.AST]  # full sorts whose result is only read as `order[:k]`
-    arrays: set[str]  # `weights = np.zeros(n)`
+    arrays: set[str]  # `weights = np.zeros(n)`, `weights: np.ndarray`
     recursive_parameters: set[str]  # parameters of a function that calls itself
     closures: dict[str, ast.AST]  # functions defined inside it, by name
 
@@ -217,19 +227,9 @@ def root_name(node: ast.AST | None) -> str:
             return ""
 
 
-def crosses_collections(iterable: ast.AST | None) -> bool:
-    """`combinations(xs, 2)` and `product(xs, ys)`, unless at most one of the collections grows with input."""
-    if not isinstance(iterable, ast.Call) or call_name(iterable.func) not in CROSS_ITERATORS or not iterable.args:
-        return False
-    if call_name(iterable.func) != "product":
-        return not is_bounded_iterable(iterable.args[0])
-    growing = sum(not is_bounded_iterable(arg) for arg in iterable.args)
-    return growing > 1 or (growing == 1 and any(keyword.arg == "repeat" for keyword in iterable.keywords))
-
-
 def has_cache_decorator(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """`@lru_cache`, `@cached(ttl=60)`, `@memoize`."""
-    names = [arrays.called_name(decorator).lower() for decorator in function.decorator_list]
+    """`@lru_cache`, `@cached(ttl=60)`, `@memoize`. Django's `@never_cache` is the opposite."""
+    names = {arrays.called_name(decorator).lower() for decorator in function.decorator_list} - {"never_cache"}
     return any("cache" in name or "memo" in name for name in names)
 
 
@@ -427,6 +427,12 @@ def is_list_value(node: ast.AST) -> bool:
     )
 
 
+def array_parameters(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    """`values` in `def f(values: np.ndarray)`."""
+    parameters = scope.args.args if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else []
+    return {arg.arg for arg in parameters if arg.annotation and outer_type_names(arg.annotation) & {"ndarray", "NDArray"}}
+
+
 def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, enclosing: str = "") -> ScopeFacts:
     """`enclosing`: name of the class or function `scope` is defined in."""
     values: dict[str, list[ast.AST]] = {}
@@ -453,7 +459,7 @@ def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, encl
                 prefix_reads.append((node.value.id, names_in(bound)))
         elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
             loop_targets |= names_in(node.target)
-        elif isinstance(node, ast.Call) and node.args and arrays.is_array_module_call(node, arrays.MASK_CALLS):
+        elif isinstance(node, ast.Call) and node.args and arrays.calls_array_function(node, arrays.MASK_CALLS):
             index_names |= names_in(node.args[0])
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node is not scope:
             closures[node.name] = node
@@ -473,7 +479,7 @@ def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, encl
         },
         lists={name for name, found in plain.items() if all(is_list_value(v) for v in found)},
         hashed=hashed,
-        arrays={name for name, found in values.items() if any(map(arrays.is_array_call, found))},
+        arrays={name for name, found in values.items() if any(map(arrays.is_array_module_call, found))} | array_parameters(scope),
         immutable={name: rule for name, found in values.items() if (rule := immutable_growth_rule(found[0], is_local=True))},
         index_names=index_names,
         top_k_sorts={
@@ -508,7 +514,7 @@ class PythonVisitor(ast.NodeVisitor):
         self.function_depth = 0
         self.scopes_compiling_jit: set[str] = set()
         self.stored_for_reuse: set[ast.AST] = set()  # `KERNELS[key] = numba.njit(f)` or a `global` name: compiled once, kept
-        self.assigned_names: dict[ast.AST, set[str]] = {}  # the names each value inside a loop goes to
+        self.names_by_value: dict[ast.AST, set[str]] = {}  # the names each value inside a loop goes to
         self.global_names: set[str] = set()
         self.compiled = path.endswith((".pyx", ".pxi"))  # inside Cython or numba code, where a loop per element is fine
         self.in_element_loop = False  # inside a loop already reported as array-element-loop
@@ -581,6 +587,15 @@ class PythonVisitor(ast.NodeVisitor):
     def is_small_collection(self, node: ast.AST) -> bool:
         """`(0, 1)`, `range(3)` or `sides` after `sides = ("left", "right")`: walking it doesn't grow with input."""
         return is_bounded_iterable(node) or (isinstance(node, ast.Name) and node.id in self.facts.small_literals)
+
+    def crosses_collections(self, iterable: ast.AST | None) -> bool:
+        """`combinations(xs, 2)` and `product(xs, ys)`, unless at most one of the collections grows with input."""
+        if not isinstance(iterable, ast.Call) or call_name(iterable.func) not in CROSS_ITERATORS or not iterable.args:
+            return False
+        if call_name(iterable.func) != "product":
+            return not self.is_small_collection(iterable.args[0])
+        growing = sum(not self.is_small_collection(arg) for arg in iterable.args)
+        return growing > 1 or (growing == 1 and any(keyword.arg == "repeat" for keyword in iterable.keywords))
 
     def is_constant_time(self, node: ast.AST) -> bool:
         if self.rebuilds_shared_collection(node):
@@ -691,7 +706,7 @@ class PythonVisitor(ast.NodeVisitor):
             follows_outer_loop = bool(self.loops) and isinstance(node, ast.While) and self.is_advancing_pointer(node)
         counts = not (retry or bounded or follows_outer_loop)
         batched = any(is_batch_name(name) for name in targets) or iterates_batches(iterable)
-        crossed = crosses_collections(iterable)
+        crossed = self.crosses_collections(iterable)
         if counts and (self.depth or crossed):
             self.add(node, "nested-loop", self.depth + 1 + crossed)
         if isinstance(iterable, ast.Call) and call_name(iterable.func) in ROW_ITERATORS:
@@ -777,7 +792,7 @@ class PythonVisitor(ast.NodeVisitor):
         if self.loops:
             frame = self.loops[-1]
             (frame.restarted if isinstance(node.value, ast.Constant) else frame.fresh).update(names)
-            self.assigned_names[node.value] = names
+            self.names_by_value[node.value] = names
         if self.depth and names & self.facts.index_names and arrays.compares_array_with_key(node.value, self.changing_names(names_in(node.value))):
             self.add(node, "mask-scan-in-loop")
         if node.value in self.facts.top_k_sorts:
@@ -963,8 +978,8 @@ class PythonVisitor(ast.NodeVisitor):
 
     def could_parse_once(self, node: ast.Call) -> bool:
         """False for a `while` that reads a file until it changes, and for `config = json.loads(raw)` when each iteration edits its copy."""
-        names = self.assigned_names.get(node, set())
-        edits_copy = any(names & frame.customized for frame in self.loops)
+        names = self.names_by_value.get(node, set())
+        edits_copy = any(names & frame.edited for frame in self.loops)
         return self.in_per_item_loop() and not edits_copy and all(map(self.is_invariant, node.args))
 
     def is_invariant(self, node: ast.AST) -> bool:
@@ -981,10 +996,10 @@ class PythonVisitor(ast.NodeVisitor):
         shared_operand = any(not names_in(arg) & targets for arg in node.args[:2])
         if mask is not None and arrays.compares_array_with_key(mask, targets) and not arrays.tests_equality(node, mask):
             self.add(node, "mask-scan-in-loop")
-        elif arrays.is_array_module_call(node, arrays.SET_CALLS) and len(node.args) > 1 and shared_operand:
+        elif arrays.calls_array_function(node, arrays.SET_CALLS) and len(node.args) > 1 and shared_operand:
             self.add(node, "mask-scan-in-loop")
         if name in arrays.AGGREGATES:
-            is_method = receiver is not None and not node.args and not arrays.is_array_module_call(node, arrays.AGGREGATES)
+            is_method = receiver is not None and not node.args and not arrays.calls_array_function(node, arrays.AGGREGATES)
             subject = receiver if is_method else (node.args[0] if node.args else None)
             bound = arrays.open_ended_slice_bound(subject) if subject is not None else None
             if bound is not None and names_in(bound) & targets and root_name(subject) not in targets:

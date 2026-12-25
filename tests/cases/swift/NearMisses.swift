@@ -7,3 +7,11 @@ func load(urls: [URL]) async -> [String] {
     }
     return names
 }
+
+func printItems(sections: [Any]) {
+    for case let section as Section in sections {
+        for item in section.items {
+            print(item)
+        }
+    }
+}

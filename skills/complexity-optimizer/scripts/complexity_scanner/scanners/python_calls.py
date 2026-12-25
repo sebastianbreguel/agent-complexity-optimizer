@@ -4,7 +4,7 @@ import ast
 from collections.abc import Iterable
 
 from .array_patterns import call_name
-from .naming import MEMORY_NAME_RE
+from .naming import is_memory_name
 
 HTTP_VERBS = ("get", "post", "put", "patch", "delete", "head", "request")
 # Each one holds the event loop until it returns.
@@ -51,7 +51,11 @@ PURE_BUILTINS = {
     *("range", "repr", "reversed", "round", "set", "sorted", "str", "tuple", "zip", *AGGREGATE_BUILTINS),
 }
 PURE_METHODS = {"values", "keys", "items", "get", "index", "count", "copy", *AGGREGATE_METHODS}
-EDITING_METHODS = {"append", "extend", "insert", "update", "setdefault", "pop", "remove", "clear", "sort"}
+TEXT_METHODS = set(dir(str))  # a text never changes in place
+EDITING_METHODS = {
+    *("append", "appendleft", "extend", "insert", "add", "update", "setdefault"),
+    *("pop", "popitem", "remove", "discard", "clear", "sort", "reverse"),
+}
 
 
 def imported_names(nodes: list[ast.AST]) -> dict[str, str]:
@@ -96,9 +100,9 @@ def find_repeated_subproblem(function: ast.FunctionDef | ast.AsyncFunctionDef) -
     None when a name says results are remembered (`memo`, `cache`, `seen`) or a table is filled in."""
     parameters = {arg.arg for arg in function.args.args}
     names = parameters | {node.id for node in ast.walk(function) if isinstance(node, ast.Name)}
-    if any(map(MEMORY_NAME_RE.search, names)):
+    if any(map(is_memory_name, names)):
         return None
-    if any(isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store) for node in ast.walk(function)):
+    if any(stores_result(node) for node in ast.walk(function)):
         return None
     for node in ast.walk(function):
         if isinstance(node, (ast.BinOp, ast.Call)):
@@ -108,6 +112,13 @@ def find_repeated_subproblem(function: ast.FunctionDef | ast.AsyncFunctionDef) -
     return None
 
 
+def stores_result(node: ast.AST) -> bool:
+    """`table[n] = total`, `filled.add(cell)`."""
+    if isinstance(node, ast.Subscript):
+        return isinstance(node.ctx, ast.Store)
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in {"add", "setdefault"}
+
+
 def one_step_calls(node: ast.AST, name: str, parameters: set[str]) -> list[ast.Call]:
     """Self-calls with a `parameter ± constant` argument that one evaluation of `node` makes."""
     if isinstance(node, ast.IfExp):  # only one branch runs
@@ -115,8 +126,11 @@ def one_step_calls(node: ast.AST, name: str, parameters: set[str]) -> list[ast.C
         return one_step_calls(node.test, name, parameters) + max(branches, key=len)
     if isinstance(node, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
         return []
-    own = isinstance(node, ast.Call) and call_name(node.func) == name and any(is_step(arg, parameters) for arg in node.args)
-    return [node] * own + [call for child in ast.iter_child_nodes(node) for call in one_step_calls(child, name, parameters)]
+    nested_calls = [call for child in ast.iter_child_nodes(node) for call in one_step_calls(child, name, parameters)]
+    calls_itself = isinstance(node, ast.Call) and call_name(node.func) == name
+    if calls_itself and any(is_step(argument, parameters) for argument in node.args):
+        return [node, *nested_calls]
+    return nested_calls
 
 
 def is_step(node: ast.AST, parameters: set[str]) -> bool:
@@ -124,8 +138,9 @@ def is_step(node: ast.AST, parameters: set[str]) -> bool:
 
 
 def shifted_variable(node: ast.AST) -> str | None:
-    """`n`, `n - 1` and `room - sizes[i]` are "n", "n" and "room"; None for anything else."""
-    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Sub, ast.Add)):
+    """`n`, `n - 1` and `room - sizes[i]` are "n", "n" and "room"; None for anything else, such as `text + "a"`."""
+    adds_text = isinstance(node, ast.BinOp) and isinstance(node.right, ast.Constant) and isinstance(node.right.value, str)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Sub, ast.Add)) and not adds_text:
         node = node.left
     return node.id if isinstance(node, ast.Name) else None
 
@@ -133,9 +148,12 @@ def shifted_variable(node: ast.AST) -> str | None:
 def subproblem(call: ast.Call) -> tuple[str, ...]:
     """What the arguments are, whatever the step: `f(n - 1, k)` and `f(n - 2, k)` give ("n", "k") and both reach `f(n - 3, k)`.
 
+    So do `f(n - 1, True)` and `f(n - 1, False)`: a literal takes few values, all of them reached again.
     `f(node.left, depth + 1)` and `f(node.right, depth + 1)` give different ones: they never meet."""
     arguments = [*call.args, *(keyword.value for keyword in call.keywords)]
-    return tuple(shifted_variable(argument) or ast.unparse(argument) for argument in arguments)
+    return tuple(
+        "literal" if isinstance(argument, ast.Constant) else shifted_variable(argument) or ast.unparse(argument) for argument in arguments
+    )
 
 
 # -- work that is thrown away ---------------------------------------------------
@@ -201,13 +219,24 @@ def mutated_paths(nodes: list[ast.AST]) -> set[str]:
         if isinstance(node, ast.Call):
             if isinstance(node.func, ast.Attribute) and node.func.attr not in PURE_METHODS:
                 changed.append(node.func.value)
-            only_reads = PURE_BUILTINS if isinstance(node.func, ast.Name) else PARSER_METHODS
-            if call_name(node.func) not in only_reads:
+            if not only_reads_arguments(node.func):
                 changed += node.args
     return set(map(variable_path, changed))
 
 
-def customized_names(nodes: list[ast.AST]) -> set[str]:
+def only_reads_arguments(func: ast.AST) -> bool:
+    if isinstance(func, ast.Name):
+        return func.id in PURE_BUILTINS
+    return call_name(func) in PARSER_METHODS or ast.unparse(func).startswith(("pd.read_", "pandas.read_"))
+
+
+def changed_receivers(nodes: list[ast.AST]) -> set[str]:
+    """Variables that a method may change: `account.withdraw(fee)`, not `name.strip()`."""
+    methods = [node.func for node in nodes if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)]
+    return {variable_path(method.value) for method in methods if method.attr not in PURE_METHODS | TEXT_METHODS}
+
+
+def edited_names(nodes: list[ast.AST]) -> set[str]:
     """Names whose content is edited: `config.name = name`, `config["name"] = name`, `config.update(extra)`."""
     edited = [node for node in nodes if is_field_store(node)]
     edited += [node.func.value for node in nodes if isinstance(node, ast.Call) and call_name(node.func) in EDITING_METHODS and isinstance(node.func, ast.Attribute)]

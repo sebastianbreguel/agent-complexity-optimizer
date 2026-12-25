@@ -4,7 +4,7 @@ import ast
 from collections.abc import Callable
 from typing import NamedTuple
 
-from .array_patterns import call_name, called_name, is_array_call, names_in
+from .array_patterns import call_name, called_name, is_array_module_call, names_in
 
 # Decorators that turn the loop into machine code, where it is the right way to write it.
 COMPILING_DECORATORS = {"njit", "jit", "vectorize", "guvectorize", "stencil", "cfunc", "ccall", "boundscheck", "script", "kernel"}
@@ -23,7 +23,7 @@ def fills_array_by_element(loop: ast.For, arrays: set[str], is_constant_time: Ca
     nodes = [node for statement in loop.body for node in ast.walk(statement)]
     if not all(isinstance(node, SIMPLE_STATEMENTS) for node in nodes if isinstance(node, ast.stmt)):
         return False
-    if any(isinstance(node, ast.Call) and call_name(node.func) not in ELEMENT_FUNCTIONS and not is_array_call(node) for node in nodes):
+    if any(isinstance(node, ast.Call) and call_name(node.func) not in ELEMENT_FUNCTIONS and not is_array_module_call(node) for node in nodes):
         return False
     stored = [node for node in nodes if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store)]
     changing = names_in(loop.target) | {node.id for node in nodes if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)}
@@ -54,7 +54,7 @@ def counters(loop: ast.For) -> set[str]:
     """`i` in `for i in range(n)` and in `for i, x in enumerate(xs)`."""
     source = call_name(loop.iter.func) if isinstance(loop.iter, ast.Call) else ""
     if source == "enumerate" and isinstance(loop.target, ast.Tuple):
-        return names_in(loop.target.elts[0])
+        return {name for counter in loop.target.elts[:1] for name in names_in(counter)}  # `for () in ...` has none
     return names_in(loop.target) if source == "range" else set()
 
 
