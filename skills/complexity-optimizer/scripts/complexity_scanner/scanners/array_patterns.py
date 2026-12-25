@@ -163,10 +163,10 @@ def stacks_to_reduce(node: ast.Call) -> bool:
     return isinstance(arrays, (ast.List, ast.Tuple)) and not any(isinstance(element, ast.Starred) for element in arrays.elts)
 
 
-def numba_compilers(tree: ast.AST) -> set[str]:
+def numba_compilers(nodes: list[ast.AST]) -> set[str]:
     """How this file spells numba's compilers: `njit`, `numba.njit`, `nb.jit`. Empty when numba isn't imported."""
     spellings = set()
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import):
             spellings |= {f"{a.asname or a.name}.{jit}" for a in node.names if a.name == "numba" for jit in JIT_NAMES}
         elif isinstance(node, ast.ImportFrom) and node.module == "numba":

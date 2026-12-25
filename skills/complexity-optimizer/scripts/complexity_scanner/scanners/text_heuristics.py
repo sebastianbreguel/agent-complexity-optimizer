@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from ..findings import MODULE_SCOPE, Finding
+from . import text_calls as calls
 from .line_expressions import (
     ARRAY_LITERAL_RE,
     IDENT_RE,
@@ -46,6 +47,8 @@ BLOCK_LOOP_RE = re.compile(
     r"\.(each\w*|map|flat_map|flatMap|collect|select|filter|reject|detect|find|forEach|times|any\??|all\??|none|count|first|firstOrNull|indexOfFirst|sum|group_by|sort_by|reduce|fold|inject)"
     r"\s*(?:\([^)]*\)\s*)?(?:\{|do\b)"
 )
+# `if used < items.count {`: the brace opens the statement's block, not a callback of `count`.
+STATEMENT_RE = re.compile(r"(?:\}\s*)?(?:else\s+)?(?:if|for|while|switch|guard)\b")
 ACCUMULATOR_METHODS = {"reduce", "reduceRight", "fold", "inject"}
 # Kotlin `it` and Swift `$0` name the element of a block without explicit parameters.
 IMPLICIT_BLOCK_PARAMS = {"it", "$0"}
@@ -144,6 +147,7 @@ PER_ITERATION_PATTERNS = [  # (rule, pattern, suffixes it applies to; None for a
     ("regex-compile-in-loop", REGEX_COMPILE_RE, None),
     ("regex-compile-in-loop", JVM_REGEX_RE, JVM_SUFFIXES),
 ]
+ROW_WRITE_RE = re.compile(r"(?<![\w.@:])([a-z_]\w*)\.(?:save|update|destroy|touch|update_columns?|increment)!?(?![\w?:=])")  # ActiveRecord
 
 # Languages where `s += x` on an immutable string copies the whole string (JS engines and
 # CPython optimize this case, Swift/Rust/C++ strings are mutable buffers).
@@ -200,9 +204,18 @@ class TextLoop:
     accumulator: str = ""
     repeats_pass: bool = False  # `.map(...)` after `.filter(...)`: one more pass over a collection already reported
     fresh: set[str] = field(default_factory=set)  # names assigned in the body: this iteration's data
+    first_line: int = 0
 
     def covers(self, column: int) -> bool:
         return self.body[0] <= column < self.body[1]
+
+
+@dataclass(frozen=True)
+class FunctionFrame:
+    indent: int
+    name: str  # "" for an anonymous one
+    is_async: bool
+    first_line: int
 
 
 def code_only(line: str, in_template: bool, suffix: str) -> tuple[str, bool]:
@@ -291,7 +304,8 @@ def element_names(params: str, method: str) -> list[str]:
 
 def callback_loops(code: str, indent: int, enclosing: list[TextLoop], chain: "Chain | None") -> list[TextLoop]:
     """Every callback on the line, left to right: `users.filter(isActive).map(u => orders.some(...))` has three."""
-    calls = {call.start(): call for call in BLOCK_LOOP_RE.finditer(code)}
+    opens_statement = STATEMENT_RE.match(code) and code.count("(") == code.count(")")
+    calls = {call.start(): call for call in BLOCK_LOOP_RE.finditer(code) if not (opens_statement and call.end() == len(code))}
     calls |= {call.start(): call for call in CALL_LOOP_RE.finditer(code) if not NON_CALLBACK_ARG_RE.match(code, call.end())}
     loops: list[TextLoop] = []
     for start, call in sorted(calls.items()):
@@ -409,6 +423,10 @@ class FileContext:
     render_lines: set[int]
     per_iteration: list[tuple[str, re.Pattern]]
     membership: re.Pattern
+    blocking: re.Pattern | None
+    shared_object: re.Pattern | None
+    repeated_scan: re.Pattern | None
+    full_filter: tuple[re.Pattern, re.Pattern] | None
 
 
 def is_linear(collection: str, declared: dict[str, bool]) -> bool:
@@ -472,6 +490,56 @@ def line_findings(
     return found
 
 
+def repeated_work(
+    code: str, enclosing: list[TextLoop], line_loops: list[TextLoop], context: FileContext, lines: list[str]
+) -> list[tuple[str, int]]:
+    """(kind, loop depth) of calls whose result doesn't depend on the iteration, or that write one row per iteration."""
+    if enclosing and enclosing[-1].keyword and EXITS_LOOP_RE.search(code):
+        return []  # evaluated once
+    found = []
+
+    def loops_at(match: re.Match) -> list[TextLoop]:
+        return enclosing + [loop for loop in line_loops if loop.covers(match.start())]
+
+    shared = context.shared_object.search(code) if context.shared_object else None
+    if shared:
+        loops = loops_at(shared)
+        opening = code.find("(", shared.start(), shared.end())
+        arguments = code[opening : closing_bracket(code, opening)] if opening != -1 else ""
+        if is_per_item(loops) and not iteration_names(loops) & set(IDENT_RE.findall(arguments)):
+            found.append(("construct-in-loop", max(1, loop_depth(loops))))
+    scan = context.repeated_scan.search(code) if context.repeated_scan else None
+    if scan:
+        loops = loops_at(scan)
+        name = next(filter(None, scan.groups()))
+        if loop_depth(loops) and root_word(name) not in iteration_names(loops) and not is_constant_name(name):
+            outermost = loops[0]
+            if not calls.may_change(name, "\n".join(calls.block(lines, outermost.first_line, outermost.indent))):
+                found.append(("invariant-work-in-loop", loop_depth(loops) + 1))
+    write = ROW_WRITE_RE.search(code) if context.suffix == ".rb" else None
+    if write and write.group(1) in loop_targets(loops_at(write)) and is_per_item(loops_at(write)):
+        found.append(("io-or-query-in-loop", max(1, loop_depth(loops_at(write)))))
+    return found
+
+
+def function_findings(
+    code: str, loops: list[TextLoop], frames: list[FunctionFrame], context: FileContext, lines: list[str]
+) -> list[tuple[str, int]]:
+    """(kind, loop depth) of patterns that depend on the function around the line."""
+    if not frames:
+        return []
+    found = []
+    innermost = frames[-1]
+    if innermost.is_async and context.blocking and calls.blocks_event_loop(code, context.suffix, context.blocking):
+        found.append(("blocking-call-in-async", loop_depth(loops) + 1))
+    if context.suffix == ".go" and code.startswith("defer ") and loops and loops[-1].indent > innermost.indent:
+        found.append(("defer-in-loop", 1))
+    if innermost.name and calls.repeats_subproblems(code, innermost.name):
+        if not calls.REMEMBERS_RE.search("\n".join(calls.block(lines, innermost.first_line, innermost.indent))):
+            found.append(("exponential-recursion", 1))
+    return found
+
+
 def declared_names(lines: list[str], pattern: re.Pattern) -> set[str]:
     names = set()
     for line in lines:
@@ -497,6 +565,10 @@ def file_context(lines: list[str], suffix: str) -> FileContext:
         membership=CPP_MEMBERSHIP_RE if suffix in CPP_SUFFIXES else MEMBERSHIP_RE,
         string_names=declared_names(lines, STRING_DECLARATION_RE) if suffix in IMMUTABLE_STRING_SUFFIXES else set(),
         render_lines=render_path_lines(lines) if suffix in RENDER_SUFFIXES else set(),
+        blocking=calls.pattern_for(suffix, calls.BLOCKING_CALLS),
+        shared_object=calls.pattern_for(suffix, calls.SHARED_OBJECTS),
+        repeated_scan=calls.pattern_for(suffix, calls.REPEATED_SCANS),
+        full_filter=calls.full_filter(suffix),
         per_iteration=[(kind, pattern) for kind, pattern, suffixes in PER_ITERATION_PATTERNS if suffixes is None or suffix in suffixes],
     )
 
@@ -533,23 +605,25 @@ class Chain:
 def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
     findings: list[Finding] = []
     loops: list[TextLoop] = []
-    functions: list[tuple[int, str]] = []
+    functions: list[FunctionFrame] = []
     chains: list[Chain] = []
     context = file_context(lines, suffix)
     declared: dict[str, bool] = {}
+    previous = ""
 
     for number, indent, code in code_lines(lines, suffix):
         links = code.startswith(".")
         if not code.startswith(CONTINUATION_PREFIXES):
             loops = [loop for loop in loops if loop.indent < indent]  # complexity: ignore (bounded by nesting depth)
-            functions = [frame for frame in functions if frame[0] < indent]  # complexity: ignore (bounded by nesting depth)
+            functions = [frame for frame in functions if frame.indent < indent]  # complexity: ignore (bounded by nesting depth)
             chains = [chain for chain in chains if chain.indent < indent + links]  # complexity: ignore (bounded by nesting depth)
             if not links:
                 chains.append(Chain(indent, code))
         name = function_name(code)
-        if name:
-            functions.append((indent, name))
-        function = functions[-1][1] if functions else MODULE_SCOPE
+        nested_component = calls.COMPONENT_NAME_RE.match(name) and any(calls.COMPONENT_NAME_RE.match(frame.name) for frame in functions)
+        if name or calls.ANONYMOUS_FUNCTION_RE.search(code):
+            functions.append(FunctionFrame(indent, name, bool(calls.ASYNC_RE.search(code)), number))
+        function = next((frame.name for frame in reversed(functions) if frame.name), MODULE_SCOPE)
         for _, collection, linear in collection_declarations(code):  # complexity: ignore (matches on one line)
             declared[collection] = linear
 
@@ -558,7 +632,20 @@ def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
         line_loops = [opened] if opened else []
         if suffix not in CPP_SUFFIXES:
             line_loops += callback_loops(code, indent, loops, chain)
+        for loop in line_loops:
+            loop.first_line = number
         found = line_findings(code, loops, line_loops, context, declared, function) if loops or line_loops else []
+        if loops or line_loops:
+            found += repeated_work(code, loops, line_loops, context, lines)
+        found += function_findings(code, loops, functions, context, lines)
+        if context.full_filter and calls.keeps_only_first(code, *context.full_filter):
+            found.append(("full-scan-for-first", loop_depth(loops) + 1))
+        if suffix in calls.JS_SUFFIXES and calls.LOCALE_COMPARATOR_RE.search(code):
+            found.append(("construct-in-loop", loop_depth(loops) + 1))
+        if suffix in calls.JSX_SUFFIXES and (nested_component or calls.churns_identity(code, previous)):
+            found.append(("render-identity-churn", 1))
+        if suffix in CPP_SUFFIXES and calls.CPP_COPIED_ELEMENT_RE.search(code):
+            found.append(("deep-copy-in-loop", loop_depth(loops) + 1))
         if keeps_top_k(code):
             found.append(("full-sort-for-top-k", loop_depth(loops) + 1))
         if number in context.render_lines and RENDER_TRANSFORM_RE.search(code):
@@ -570,5 +657,6 @@ def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
         if chain and line_loops:
             chain.looped = True
         loops += [loop for loop in line_loops if loop.keyword or loop.body[1] == len(code)]
+        previous = code
 
     return findings

@@ -6,28 +6,59 @@ Every rule the linter reports, most expensive pattern first. The same text is av
 
 | Rule | Severity | Tested in |
 |------|----------|-----------|
+| [`exponential-recursion`](#exponential-recursion) | high | Python, TypeScript, Go, Java, Kotlin |
 | [`io-or-query-in-loop`](#io-or-query-in-loop) | high | Python, TypeScript, Go, Ruby |
 | [`await-in-loop`](#await-in-loop) | high | Python, TypeScript |
+| [`blocking-call-in-async`](#blocking-call-in-async) | high | Python, TypeScript, Kotlin, C#, Rust |
 | [`jit-compile-per-call`](#jit-compile-per-call) | high | Python |
 | [`mask-scan-in-loop`](#mask-scan-in-loop) | high | Python, Cython |
 | [`quadratic-accumulation`](#quadratic-accumulation) | high | Python, TypeScript, Ruby, PHP, R |
 | [`prefix-rescan-in-loop`](#prefix-rescan-in-loop) | high | Python |
 | [`sort-in-loop`](#sort-in-loop) | high | Python, TypeScript, Go |
+| [`array-element-loop`](#array-element-loop) | medium | Python |
+| [`construct-in-loop`](#construct-in-loop) | medium | Python, TypeScript, Go, Java, Kotlin, C#, Rust |
 | [`dataframe-row-loop`](#dataframe-row-loop) | medium | Python |
+| [`invariant-work-in-loop`](#invariant-work-in-loop) | medium | Python, TypeScript, Kotlin, Ruby |
 | [`list-shift-in-loop`](#list-shift-in-loop) | medium | Python, TypeScript, Go, Java, C#, Rust, PHP, C++, Swift, Lua |
 | [`nested-loop`](#nested-loop) | medium | Python, Cython, TypeScript, Go, Java, Kotlin, C#, Ruby, Rust, PHP, C++, Scala, Swift, Lua, R |
 | [`process-per-item`](#process-per-item) | medium | Shell |
 | [`sparse-convert-in-loop`](#sparse-convert-in-loop) | medium | Python |
 | [`string-concat-in-loop`](#string-concat-in-loop) | medium | Python, Go, Java, Kotlin, C# |
-| [`deep-copy-in-loop`](#deep-copy-in-loop) | medium | Python, TypeScript |
+| [`deep-copy-in-loop`](#deep-copy-in-loop) | medium | Python, TypeScript, C++ |
+| [`defer-in-loop`](#defer-in-loop) | medium | Go |
 | [`membership-in-loop`](#membership-in-loop) | medium | Python, Cython, TypeScript, Java, C#, Ruby, Rust, PHP, C++, Swift |
+| [`render-identity-churn`](#render-identity-churn) | medium | React |
 | [`repeated-scan`](#repeated-scan) | medium | TypeScript, Kotlin, Ruby |
 | [`scalar-sync-in-loop`](#scalar-sync-in-loop) | medium | Python |
 | [`full-sort-for-top-k`](#full-sort-for-top-k) | medium | Python, TypeScript |
 | [`regex-compile-in-loop`](#regex-compile-in-loop) | medium | TypeScript, Go, Java, Rust |
 | [`render-derived-work`](#render-derived-work) | medium | React |
 | [`stack-to-reduce`](#stack-to-reduce) | medium | Python |
+| [`full-scan-for-first`](#full-scan-for-first) | medium | Python, TypeScript, Kotlin, C#, Ruby |
 | [`jit-without-cache`](#jit-without-cache) | medium | Python |
+
+## exponential-recursion
+
+Function calls itself twice on slightly smaller arguments without remembering results: up to O(2^n) calls.
+
+Before:
+
+```python
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+```
+
+After:
+
+```python
+@functools.cache
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+```
+
+**Fix.** Memoize it (functools.cache, a Map keyed by the arguments) or fill a table bottom-up.
+
+**Check first.** A cache keeps every result alive and needs hashable arguments; deep inputs still hit the recursion limit, a table doesn't.
 
 ## io-or-query-in-loop
 
@@ -72,6 +103,28 @@ async with asyncio.TaskGroup() as group:
 **Fix.** If iterations are independent, run them together (Promise.all / asyncio.gather) with a concurrency limit; keep it sequential when order, transactions, or rate limits require it.
 
 **Check first.** Unbounded concurrency moves the bottleneck to the server or trips a rate limit; always set a limit.
+
+## blocking-call-in-async
+
+Synchronous call inside an async function: every other request waits until it returns.
+
+Before:
+
+```python
+async def handler(url):
+    page = requests.get(url)
+```
+
+After:
+
+```python
+async def handler(url):
+    page = await asyncio.to_thread(requests.get, url)
+```
+
+**Fix.** Use the async version (asyncio.sleep, httpx.AsyncClient, fs/promises, Task.Delay) or hand it to a thread (asyncio.to_thread).
+
+**Check first.** Harmless in a script that serves nobody else meanwhile. Other tasks can now run at the await: re-check state read before it.
 
 ## jit-compile-per-call
 
@@ -197,6 +250,50 @@ for event in events:
 
 **Check first.** A heap pops ties in another order than a stable sort; add an insertion counter to the key if ties are visible.
 
+## array-element-loop
+
+Array filled one element at a time from Python: every read and write crosses into C and back.
+
+Before:
+
+```python
+for i in range(len(values)):
+    out[i] = values[i] * weights[i]
+```
+
+After:
+
+```python
+out[:] = values * weights
+```
+
+**Fix.** Write it as one array operation: arithmetic on whole arrays, a lookup array for remaps, np.where for branches, np.add.at or np.bincount for sums.
+
+**Check first.** `out[idx] += x` with repeated indices keeps only the last one: use np.add.at or np.bincount. Whole-array math also needs the temporary memory.
+
+## construct-in-loop
+
+Connection, client, thread pool or formatter built again for every item.
+
+Before:
+
+```python
+for url in urls:
+    session = requests.Session()
+    pages.append(session.get(url))
+```
+
+After:
+
+```python
+with requests.Session() as session:
+    pages = [session.get(url) for url in urls]
+```
+
+**Fix.** Build it once before the loop and reuse it: connections and TLS sessions stay open, locale and pattern data load once.
+
+**Check first.** A shared session keeps cookies and headers between items, and SimpleDateFormat or a DB connection is not safe across threads.
+
 ## dataframe-row-loop
 
 Row-by-row pandas iteration (iterrows / itertuples / apply(axis=1)) runs Python code per row.
@@ -219,6 +316,29 @@ total = (df["price"] * df["units"]).sum()
 **Check first.** iterrows upcasts mixed rows (ints become floats) and column operations skip NaN: compare results on data with nulls.
 
 **Merged fixes.** [scikit-learn-contrib/hdbscan#715](https://github.com/scikit-learn-contrib/hdbscan/pull/715)
+
+## invariant-work-in-loop
+
+Same result computed again on every iteration (max, sum, set, a parsed file) from data the loop doesn't change: O(n*m).
+
+Before:
+
+```python
+for value in values:
+    shares.append(value / sum(values))
+```
+
+After:
+
+```python
+total = sum(values)
+for value in values:
+    shares.append(value / total)
+```
+
+**Fix.** Compute it once before the loop and reuse the variable.
+
+**Check first.** Before the loop it also runs when the loop is empty: max([]) raises, and a missing file now fails with no items.
 
 ## list-shift-in-loop
 
@@ -343,7 +463,7 @@ String out = String.join(",", parts);
 
 ## deep-copy-in-loop
 
-Deep copy (deepcopy / JSON.parse(JSON.stringify(...)) / structuredClone) inside a loop copies the whole object graph per iteration.
+Deep copy (deepcopy / JSON.parse(JSON.stringify(...)) / structuredClone / a C++ element taken by value) on every iteration.
 
 Before:
 
@@ -363,6 +483,31 @@ for variant in variants:
 **Fix.** Copy once before the loop, copy only the fields that change, or use immutable updates on the touched path.
 
 **Check first.** A shallow copy shares nested objects: confirm nobody mutates them afterwards.
+
+## defer-in-loop
+
+defer inside a loop runs when the function returns, not at the end of each iteration: files and locks pile up.
+
+Before:
+
+```go
+for _, path := range paths {
+    file, err := os.Open(path)
+    defer file.Close()
+}
+```
+
+After:
+
+```go
+for _, path := range paths {
+    err := process(path) // opens the file and defers its Close
+}
+```
+
+**Fix.** Move the body to a function so its defer runs per item, or close explicitly at the end of the iteration.
+
+**Check first.** A return inside the extracted function only leaves that item: pass errors back and decide whether the loop stops.
 
 ## membership-in-loop
 
@@ -388,6 +533,26 @@ for j in range(n_features):
 **Check first.** A Set compares objects by identity in JavaScript and by hash in Python; a set built inside the loop is slower than the list.
 
 **Merged fixes.** [scikit-learn-contrib/fastcan#239](https://github.com/scikit-learn-contrib/fastcan/pull/239)
+
+## render-identity-churn
+
+Random key, inline context value or component defined inside another: React remounts or re-renders the subtree on every render.
+
+Before:
+
+```javascript
+rows.map((row) => <Row key={Math.random()} row={row} />)
+```
+
+After:
+
+```javascript
+rows.map((row) => <Row key={row.id} row={row} />)
+```
+
+**Fix.** Use a stable id as key, memoize the context value, and define components at module level.
+
+**Check first.** Remounting also reset the row's state and focus; with a stable key that state survives. React Compiler already memoizes context values.
 
 ## repeated-scan
 
@@ -519,6 +684,26 @@ np.maximum(reach, core_b, out=reach)
 **Check first.** `out=` overwrites its target; use it only on an array this function created.
 
 **Merged fixes.** [scikit-learn-contrib/hdbscan#762](https://github.com/scikit-learn-contrib/hdbscan/pull/762)
+
+## full-scan-for-first
+
+Every match is collected only to read the first one or to know whether there is any.
+
+Before:
+
+```python
+owner = [user for user in users if user.is_owner][0]
+```
+
+After:
+
+```python
+owner = next(user for user in users if user.is_owner)
+```
+
+**Fix.** Stop at the first match: next(...) or any(...) over a generator, find / some, First / Any.
+
+**Check first.** With no match the list raised IndexError and next raises StopIteration: pass a default. Nothing is saved when the match comes last.
 
 ## jit-without-cache
 

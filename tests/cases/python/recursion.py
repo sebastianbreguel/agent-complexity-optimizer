@@ -1,0 +1,88 @@
+"""Recursion that solves the same subproblem again and again, and recursion that doesn't."""
+
+import functools
+
+
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)  # expect: exponential-recursion
+
+
+def knapsack(i, capacity, weights, values):
+    if i == 0:
+        return 0
+    if weights[i] > capacity:
+        return knapsack(i - 1, capacity, weights, values)
+    return max(  # expect: exponential-recursion
+        knapsack(i - 1, capacity, weights, values),
+        values[i] + knapsack(i - 1, capacity - weights[i], weights, values),
+    )
+
+
+class Grid:
+    def paths(self, row, col):
+        if row == 0 or col == 0:
+            return 1
+        return self.paths(row - 1, col) + self.paths(row, col - 1)  # expect: exponential-recursion
+
+
+@functools.lru_cache(maxsize=None)
+def fib_cached(n):
+    return n if n < 2 else fib_cached(n - 1) + fib_cached(n - 2)
+
+
+def fib_memo(n, memo):
+    if n in memo:
+        return memo[n]
+    memo[n] = fib_memo(n - 1, memo) + fib_memo(n - 2, memo)
+    return memo[n]
+
+
+def fib_remembered(n, memo):
+    known = memo.get(n)
+    if known is None:
+        known = fib_remembered(n - 1, memo) + fib_remembered(n - 2, memo)
+        memo.update({n: known})
+    return known
+
+
+def fib_cache_argument(n, cache):
+    known = cache.get(n)
+    if known is None:
+        known = fib_cache_argument(n - 1, cache) + fib_cache_argument(n - 2, cache)
+        cache.update({n: known})
+    return known
+
+
+def fib_table(n, results):
+    if results[n] is None:
+        results[n] = fib_table(n - 1, results) + fib_table(n - 2, results)
+    return results[n]
+
+
+def render(node, level):
+    return [render(child, level + 1) for child in node.left] + [render(child, level + 1) for child in node.right]
+
+
+def sizes(tree, n, k, half):
+    one_branch = 1 + (sizes(tree, n - 1, k, half) if n % 2 else sizes(tree, n - 2, k, half))
+    other_function = sizes(tree, n - 1, k, half) + depth(n - 2)
+    halves = sizes(tree, n // 2, k, half) + sizes(tree, n // 2, k, half)
+    fields = sizes(tree.left - 1, n, k, half) + sizes(tree.right - 1, n, k, half)
+    middle = n // 2
+    around_middle = sizes(tree, middle - 1, k, half) + sizes(tree, middle + 1, k, half)
+    split = sizes(tree, n - k, k, half) + sizes(tree, n - half, k, half)
+    return one_branch + other_function + halves + fields + around_middle + split
+
+
+def depth(node):
+    return 0 if node is None else 1 + max(depth(node.left), depth(node.right))
+
+
+def power(base, exponent):
+    return 1 if exponent == 0 else base * power(base, exponent - 1)
+
+
+def collatz(n, steps):
+    return steps if n == 1 else (collatz(n - 1, steps) if n % 2 else collatz(n // 2, steps + 1))
