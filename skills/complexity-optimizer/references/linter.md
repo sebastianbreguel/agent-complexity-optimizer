@@ -33,7 +33,7 @@ git worktree remove /tmp/base
 - **Density** = score points per 1,000 scanned lines. Lower is better and it tracks progress over time, but it is not a quality verdict: no study ties this kind of density to real slowness. It is omitted with `--changed`, where a few files aren't comparable with the whole repo.
 - **Confidence:** Python and Cython are parsed into an AST (`high`); shell and the other languages use line heuristics (`low`), so read their context before trusting them.
 - **Suppress** a reviewed line with a trailing comment `complexity: ignore (reason)`.
-- **Blind spots:** it does not know types, input sizes, or call frequency; it cannot follow calls across functions (a loop calling a helper that queries); it cannot see ORM lazy loading through attribute access, exponential recursion, or missing indexes. The language and domain guides (SKILL.md, step 3) cover these.
+- **Blind spots:** it does not know types, input sizes, or call frequency; it cannot follow calls across functions (a loop calling a helper that queries); it cannot see ORM lazy loading through attribute access, recursion that goes through another function, or missing indexes. The language and domain guides (SKILL.md, step 3) cover these.
 
 If the scanner reports nothing, still inspect the known hot paths manually.
 

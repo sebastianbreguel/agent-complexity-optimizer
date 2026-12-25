@@ -40,6 +40,10 @@ Keep `prs-heldout.json` out of rule work: once a rule is tuned on it, the estima
 
 [`tests/cases/`](../tests/cases/) holds small files where each line says which finding it must produce. `python3 scripts/evaluate_rules.py` reports precision and recall per rule. Every `expect` line must pass (`todo` and `todo-fp` lines lower the score on purpose), so it proves that nothing regressed, not that the linter is right on real code.
 
+## Before/after pair per rule
+
+[`benchmarks/rules/`](../benchmarks/rules) has one runnable file per rule with the slow version, the fix and an input of any size. The tests prove for each one that the linter flags only the slow version and that both return the same, so a rule can't promise a fix that changes the result. The measured times, and the four rules without a pair, are in [benchmarks.md](benchmarks.md).
+
 ## Agents with and without the skill
 
 **Planned, nothing measured.** Each case is the code before a PR, the code after it, and a benchmark that checks both give the same output.

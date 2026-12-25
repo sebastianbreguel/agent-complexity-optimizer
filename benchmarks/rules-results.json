@@ -1,0 +1,499 @@
+{
+ "machine": "Darwin arm64, Python 3.13.18, Node 26.15.1",
+ "results": [
+  {
+   "rule": "array-element-loop",
+   "task": "Replace each id through a lookup table and shift the ones outside it.",
+   "small": {
+    "n": 10,
+    "before": 2.4284566038090816e-06,
+    "after": 1.8949304809723344e-06
+   },
+   "half": {
+    "n": 200000,
+    "before": 0.048242166987620294,
+    "after": 0.00340534374845447
+   },
+   "full": {
+    "n": 400000,
+    "before": 0.09829287498723716,
+    "after": 0.00694765624939464
+   }
+  },
+  {
+   "rule": "await-in-loop",
+   "task": "Fetch every page from a service that takes 1 ms to answer, at most 20 requests at once.",
+   "small": {
+    "n": 10,
+    "before": 0.012242833501659334,
+    "after": 0.001717424500384368
+   },
+   "half": {
+    "n": 200,
+    "before": 0.24717595800757408,
+    "after": 0.0151117290079128
+   },
+   "full": {
+    "n": 400,
+    "before": 0.5138235409976915,
+    "after": 0.03286579198902473
+   }
+  },
+  {
+   "rule": "blocking-call-in-async",
+   "task": "Requests that arrive together, each one waiting 2 ms on a synchronous call.",
+   "small": {
+    "n": 10,
+    "before": 0.02671479101991281,
+    "after": 0.005438307372969575
+   },
+   "half": {
+    "n": 100,
+    "before": 0.25550341699272394,
+    "after": 0.027962291962467134
+   },
+   "full": {
+    "n": 200,
+    "before": 0.519056916993577,
+    "after": 0.05444216600153595
+   }
+  },
+  {
+   "rule": "construct-in-loop",
+   "task": "Format a column of prices.",
+   "small": {
+    "n": 10,
+    "before": 0.0001614801484375,
+    "after": 4.0799560546875e-05
+   },
+   "half": {
+    "n": 10000,
+    "before": 0.164136833,
+    "after": 0.003919682375
+   },
+   "full": {
+    "n": 20000,
+    "before": 0.323871208,
+    "after": 0.00803270825
+   }
+  },
+  {
+   "rule": "dataframe-row-loop",
+   "task": "Total price of every line of an order.",
+   "small": {
+    "n": 10,
+    "before": 8.912825410334335e-05,
+    "after": 2.5414509764232207e-05
+   },
+   "half": {
+    "n": 20000,
+    "before": 0.17218183301156387,
+    "after": 0.0001563964842716814
+   },
+   "full": {
+    "n": 40000,
+    "before": 0.3451675840187818,
+    "after": 0.0002785598908303655
+   }
+  },
+  {
+   "rule": "deep-copy-in-loop",
+   "task": "One configuration per variant, where only the name changes.",
+   "small": {
+    "n": 10,
+    "before": 0.0003594192658056272,
+    "after": 1.0280138535989636e-06
+   },
+   "half": {
+    "n": 1000,
+    "before": 0.038536541047506034,
+    "after": 0.00010388004693595576
+   },
+   "full": {
+    "n": 2000,
+    "before": 0.07720370800234377,
+    "after": 0.0002063723986793775
+   }
+  },
+  {
+   "rule": "exponential-recursion",
+   "task": "Number of ways to climb n steps, one or two at a time.",
+   "small": {
+    "n": 6,
+    "before": 9.076181939349226e-07,
+    "after": 7.243359991804255e-07
+   },
+   "half": {
+    "n": 13,
+    "before": 2.888240624088212e-05,
+    "after": 1.6868922116941576e-06
+   },
+   "full": {
+    "n": 27,
+    "before": 0.023444166989065707,
+    "after": 3.722371459957685e-06
+   }
+  },
+  {
+   "rule": "full-scan-for-first",
+   "task": "Find the first active user. The match sits a tenth of the way in; when nothing matches, both versions cost the same.",
+   "small": {
+    "n": 10,
+    "before": 3.812427520344386e-07,
+    "after": 2.1748479461791703e-07
+   },
+   "half": {
+    "n": 100000,
+    "before": 0.002599140629172325,
+    "after": 0.00022020214828444296
+   },
+   "full": {
+    "n": 200000,
+    "before": 0.005351541738491505,
+    "after": 0.0004445911563379923
+   }
+  },
+  {
+   "rule": "full-sort-for-top-k",
+   "task": "The five highest scores.",
+   "small": {
+    "n": 10,
+    "before": 2.7845001193682606e-07,
+    "after": 1.3550134880802034e-06
+   },
+   "half": {
+    "n": 200000,
+    "before": 0.02417170797707513,
+    "after": 0.003557322997949086
+   },
+   "full": {
+    "n": 400000,
+    "before": 0.05352454201783985,
+    "after": 0.0070729897561250255
+   }
+  },
+  {
+   "rule": "invariant-work-in-loop",
+   "task": "Share of the total for every value.",
+   "small": {
+    "n": 10,
+    "before": 1.0396664738010486e-06,
+    "after": 3.6616770948683097e-07
+   },
+   "half": {
+    "n": 2000,
+    "before": 0.01074518749373965,
+    "after": 6.152571677375818e-05
+   },
+   "full": {
+    "n": 4000,
+    "before": 0.044835375039838254,
+    "after": 0.00011922330850211438
+   }
+  },
+  {
+   "rule": "io-or-query-in-loop",
+   "task": "Load the users of a list of ids. SQLite in memory: a networked database adds a round trip to every query of `before`.",
+   "small": {
+    "n": 10,
+    "before": 1.000012207441614e-05,
+    "after": 7.215769528556848e-06
+   },
+   "half": {
+    "n": 10000,
+    "before": 0.010900770517764613,
+    "after": 0.005627698003081605
+   },
+   "full": {
+    "n": 20000,
+    "before": 0.021770999999716878,
+    "after": 0.011163437477080151
+   }
+  },
+  {
+   "rule": "jit-compile-per-call",
+   "task": "Sum an array with a compiled kernel. Compiling costs the same whatever the input size, so small calls lose the most.",
+   "small": {
+    "n": 10,
+    "before": 0.024185832997318357,
+    "after": 1.350550653533844e-07
+   },
+   "half": {
+    "n": 500000,
+    "before": 0.023421875026542693,
+    "after": 0.000189514000339841
+   },
+   "full": {
+    "n": 1000000,
+    "before": 0.025299875007476658,
+    "after": 0.00038796354692749446
+   }
+  },
+  {
+   "rule": "list-shift-in-loop",
+   "task": "Walk a queue in arrival order.",
+   "small": {
+    "n": 10,
+    "before": 3.930702208165826e-07,
+    "after": 4.053770750189756e-07
+   },
+   "half": {
+    "n": 40000,
+    "before": 0.12425050005549565,
+    "after": 0.001429666626791004
+   },
+   "full": {
+    "n": 80000,
+    "before": 0.5027386660221964,
+    "after": 0.0030323176251840778
+   }
+  },
+  {
+   "rule": "mask-scan-in-loop",
+   "task": "Sum of the values of each group.",
+   "small": {
+    "n": 10,
+    "before": 1.3546295143385123e-06,
+    "after": 8.258807060457229e-07
+   },
+   "half": {
+    "n": 20000,
+    "before": 0.012558208516566083,
+    "after": 6.0625488231380587e-05
+   },
+   "full": {
+    "n": 40000,
+    "before": 0.048198332951869816,
+    "after": 0.00013412548833002802
+   }
+  },
+  {
+   "rule": "membership-in-loop",
+   "task": "Keep the rows whose id is not blocked.",
+   "small": {
+    "n": 10,
+    "before": 7.434234632341941e-07,
+    "after": 6.237042544654514e-07
+   },
+   "half": {
+    "n": 4000,
+    "before": 0.055517375003546476,
+    "after": 0.00012984163276996696
+   },
+   "full": {
+    "n": 8000,
+    "before": 0.22685016604373232,
+    "after": 0.00026816568743015523
+   }
+  },
+  {
+   "rule": "nested-loop",
+   "task": "Attach each order to its user.",
+   "small": {
+    "n": 10,
+    "before": 5.265899659434581e-06,
+    "after": 1.3597234520545953e-06
+   },
+   "half": {
+    "n": 1000,
+    "before": 0.04043066699523479,
+    "after": 0.00011793798830694868
+   },
+   "full": {
+    "n": 2000,
+    "before": 0.17836054100189358,
+    "after": 0.00023557031272503082
+   }
+  },
+  {
+   "rule": "prefix-rescan-in-loop",
+   "task": "Balance after every movement.",
+   "small": {
+    "n": 10,
+    "before": 1.3573125592358792e-06,
+    "after": 3.2738940447529785e-07
+   },
+   "half": {
+    "n": 3000,
+    "before": 0.021423708007205278,
+    "after": 5.885969915198075e-05
+   },
+   "full": {
+    "n": 6000,
+    "before": 0.08491133397910744,
+    "after": 0.0001087171249309904
+   }
+  },
+  {
+   "rule": "process-per-item",
+   "task": "Print the file name of every path.",
+   "small": {
+    "n": 10,
+    "before": 0.031,
+    "after": 5.46875e-05
+   },
+   "half": {
+    "n": 250,
+    "before": 0.72,
+    "after": 0.0013125
+   },
+   "full": {
+    "n": 500,
+    "before": 1.412,
+    "after": 0.003
+   }
+  },
+  {
+   "rule": "quadratic-accumulation",
+   "task": "Join the pages of a paginated result.",
+   "small": {
+    "n": 10,
+    "before": 6.712900688654599e-07,
+    "after": 4.2597134353172805e-07
+   },
+   "half": {
+    "n": 2000,
+    "before": 0.008742468751734123,
+    "after": 6.264729881877429e-05
+   },
+   "full": {
+    "n": 4000,
+    "before": 0.03901887504616752,
+    "after": 0.00012058935544700944
+   }
+  },
+  {
+   "rule": "regex-compile-in-loop",
+   "task": "Count the lines with an error code. V8 caches compiled patterns by their text, so the gap is smaller than in Go or Java.",
+   "small": {
+    "n": 10,
+    "before": 6.182378234863281e-07,
+    "after": 1.538715362548828e-07
+   },
+   "half": {
+    "n": 100000,
+    "before": 0.005725854,
+    "after": 0.0013852109375
+   },
+   "full": {
+    "n": 200000,
+    "before": 0.0115622915,
+    "after": 0.002956135375
+   }
+  },
+  {
+   "rule": "repeated-scan",
+   "task": "Count the paid orders of every user.",
+   "small": {
+    "n": 10,
+    "before": 2.419694290161133e-07,
+    "after": 1.3907989120483398e-07
+   },
+   "half": {
+    "n": 2000,
+    "before": 0.00519816675,
+    "after": 4.2505859375e-05
+   },
+   "full": {
+    "n": 4000,
+    "before": 0.020392166,
+    "after": 0.00010931949609375
+   }
+  },
+  {
+   "rule": "scalar-sync-in-loop",
+   "task": "Read a NumPy column into Python. On a GPU each `.item()` also waits for the device.",
+   "small": {
+    "n": 10,
+    "before": 2.642100099592426e-06,
+    "after": 2.4041175850086915e-07
+   },
+   "half": {
+    "n": 500000,
+    "before": 0.14446616702480242,
+    "after": 0.01837200002046302
+   },
+   "full": {
+    "n": 1000000,
+    "before": 0.28593779099173844,
+    "after": 0.038817499997094274
+   }
+  },
+  {
+   "rule": "sort-in-loop",
+   "task": "Median of everything seen so far, one reading at a time.",
+   "small": {
+    "n": 10,
+    "before": 1.764483151589502e-06,
+    "after": 7.502962642291777e-07
+   },
+   "half": {
+    "n": 2000,
+    "before": 0.06993579200934619,
+    "after": 0.0007914505313237896
+   },
+   "full": {
+    "n": 4000,
+    "before": 0.30419266695389524,
+    "after": 0.0025664583808975294
+   }
+  },
+  {
+   "rule": "sparse-convert-in-loop",
+   "task": "Number of stored values in each row of a sparse matrix.",
+   "small": {
+    "n": 10,
+    "before": 0.00027170866405867855,
+    "after": 1.510437013507726e-05
+   },
+   "half": {
+    "n": 500,
+    "before": 0.014801917015574872,
+    "after": 1.9618123076270422e-05
+   },
+   "full": {
+    "n": 1000,
+    "before": 0.03156691696494818,
+    "after": 2.275264455420256e-05
+   }
+  },
+  {
+   "rule": "stack-to-reduce",
+   "task": "Largest value of two images, pixel by pixel.",
+   "small": {
+    "n": 10,
+    "before": 2.1395466909268634e-06,
+    "after": 3.0814044205129676e-07
+   },
+   "half": {
+    "n": 2000000,
+    "before": 0.0019034062497667037,
+    "after": 0.0007229440307128243
+   },
+   "full": {
+    "n": 4000000,
+    "before": 0.004115187504794449,
+    "after": 0.0014061666879570112
+   }
+  },
+  {
+   "rule": "string-concat-in-loop",
+   "task": "Build a report line by line on an object. CPython extends a local string in place, but not an attribute.",
+   "small": {
+    "n": 10,
+    "before": 7.88866669765298e-07,
+    "after": 8.479003898997917e-07
+   },
+   "half": {
+    "n": 20000,
+    "before": 0.07552975002909079,
+    "after": 0.0008718072804185795
+   },
+   "full": {
+    "n": 40000,
+    "before": 0.27592566702514887,
+    "after": 0.001917687499371823
+   }
+  }
+ ]
+}

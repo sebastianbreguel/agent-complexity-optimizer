@@ -31,6 +31,8 @@ node scripts/install.js --dry-run
 
 A new rule also needs its entry in `complexity_scanner/rules.py`: message, fix, before/after example and what to check first. Compare `python3 scripts/evaluate_prs.py --list benchmarks/prs-own.json --list benchmarks/prs-dev.json` before and after. Run `benchmarks/prs-heldout.json` once, when the rule is finished: tuning on it spoils the estimate.
 
+It needs a runnable pair too: `benchmarks/rules/<rule>.py` (or `.js`, `.sh`) with `before`, `after`, an input of size `n` and the size `N` to time. `pytest tests/test_rule_benchmarks.py` checks that the linter flags only `before` and that both return the same. Time it with `python3 scripts/benchmark_rules.py --rule <rule>`; without `--rule` the script measures every pair and rewrites [docs/benchmarks.md](docs/benchmarks.md).
+
 ## Changing the skill
 
 Edit [`skills/complexity-optimizer/SKILL.md`](skills/complexity-optimizer/SKILL.md), then regenerate the agent configs:

@@ -20,7 +20,7 @@ Two parts, one path:
  LINTER (seconds, no setup)          SKILL (your agent)
  analyze_complexity.py <repo>
  ┌──────────────┐   leads   ┌─────────┐   ┌───────┐   ┌─────┐   ┌───────┐
- │ 22 rules,    │ ────────> │ profile │ ─>│ match │ ─>│ fix │ ─>│ prove │
+ │ 30 rules,    │ ────────> │ profile │ ─>│ match │ ─>│ fix │ ─>│ prove │
  │ 17 languages │           └─────────┘   └───────┘   └─────┘   └───────┘
  └──────────────┘            is it hot?   which one?   safely    old vs new
 ```
@@ -119,7 +119,7 @@ All seven were found and measured with the skill's [perf scout mode](skills/comp
 
 ## What It Detects
 
-Every rule has a before/after example, a fix and what to check first, in [docs/rules.md](docs/rules.md) or offline with `--explain RULE`.
+Every rule has a before/after example, a fix and what to check first, in [docs/rules.md](docs/rules.md) or offline with `--explain RULE`. 26 of the 30 also have a runnable before/after pair with its measured time, in [docs/benchmarks.md](docs/benchmarks.md).
 
 | Languages | What the linter reads | Examples |
 |-----------|-----------------------|--------------------|
@@ -299,7 +299,7 @@ The [original project](https://github.com/Kappaemme-git/codex-complexity-optimiz
 - **Universal installer** — auto-detects agents and writes native config formats
 - **Claude Code marketplace** — first-class plugin support
 - **Ranked hotspots** — findings scored by pattern, loop depth and confidence, grouped by function, with a density that tracks progress
-- **More patterns** — [22 rules](docs/rules.md), including array, numba, Cython and shell patterns taken from merged PRs
+- **More patterns** — [30 rules](docs/rules.md), including array, numba, Cython and shell patterns taken from merged PRs
 - **Precision on real code** — Python AST data-flow hints, type and naming heuristics, `.gitignore`/test/generated filtering
 - **Diff and CI modes** — `--changed`, baselines, `--fail-on`
 - **Measurement** — `measure_growth.py` (time and memory exponents with confidence intervals), profiling and benchmarking guides per language
