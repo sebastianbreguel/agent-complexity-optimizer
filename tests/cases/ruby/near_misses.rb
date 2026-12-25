@@ -48,3 +48,8 @@ def ten_rounds(rows)
     10.times { |digit| print(row, digit) }
   end
 end
+
+def paths(depth, path)
+  return [path] if depth == 0
+  paths(depth - 1, path + [0]) + paths(depth - 1, path + [1])
+end

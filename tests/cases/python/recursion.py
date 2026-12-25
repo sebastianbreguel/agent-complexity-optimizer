@@ -9,6 +9,12 @@ def fib(n):
     return fib(n - 1) + fib(n - 2)  # expect: exponential-recursion
 
 
+def fib_positional(n, /):
+    if n < 2:
+        return n
+    return fib_positional(n - 1) + fib_positional(n - 2)  # expect: exponential-recursion
+
+
 def knapsack(i, capacity, weights, values):
     if i == 0:
         return 0

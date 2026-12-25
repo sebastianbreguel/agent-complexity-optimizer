@@ -203,20 +203,32 @@ export function tenRounds(rows: Row[]) {
   }
 }
 
-// The scanner keeps reading after an odd `quote in a comment.
+// The scanner keeps reading after an odd `quote in a comment, a regex or a nested template.
+xs.map((x) => xs.map((y) => visit(x, y))); // expect: nested-loop
 /// handle.spawn(async { /* ... */ });
+xs.map((x) => xs.map((y) => visit(x, y))); // expect: nested-loop
 const IMPORTS = [
   /import [\w{}/*\s,]+ from/gm,
 ];
+xs.map((x) => xs.map((y) => visit(x, y))); // expect: nested-loop
 const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+xs.map((x) => xs.map((y) => visit(x, y))); // expect: nested-loop
 const usage = `Example: ${bold(
   `${name}=https://example.com/r`
 )}`;
-export function pairsAfterOddQuotes(xs: number[], ys: number[]) {
-  for (const x of xs) {
-    for (const y of ys) { // expect: nested-loop
-      visit(x, y);
-    }
+xs.map((x) => xs.map((y) => visit(x, y))); // expect: nested-loop
+const MARKS = [/`/g, 1];
+xs.map((x) => xs.map((y) => visit(x, y))); // expect: nested-loop
+const isQuoted = (text: string) => /^[`]/.test(text);
+xs.map((x) => xs.map((y) => visit(x, y))); // expect: nested-loop
+function hasMark(text: string) {
+  return /[`]/.test(text);
+}
+xs.map((x) => xs.map((y) => visit(x, y))); // expect: nested-loop
+
+export function shares(rows: Row[], all: number[]) {
+  for (const row of rows) {
+    print(row.done! / all.reduce((sum, n) => sum + n, 0) / 2); // expect: nested-loop
   }
 }
 

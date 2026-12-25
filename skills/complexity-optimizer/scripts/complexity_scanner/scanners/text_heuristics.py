@@ -35,11 +35,11 @@ from .render_path import RENDER_SUFFIXES, RENDER_TRANSFORM_RE, render_path_lines
 DOUBLE_QUOTED, SINGLE_QUOTED, BACKTICKS = (rf"{quote}(?:\\.|[^{quote}\\])*{quote}" for quote in "\"'`")
 RAW_BACKTICKS = "`[^`]*`"  # Go: `\` is a whole string
 # JavaScript: the quotes in `/["`]/` open nothing.
-REGEX_LITERAL = r"(?:^\s*|(?<=[=(,:!&|?])|(?<=[=(,:!&|?] ))/(?![/*])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\[])+/"
+REGEX_LITERAL = r"(?:^\s*|(?<=[=(,:!&|?\[])|(?<=[=(,:&|?] )|(?<==> )|(?<=\breturn ))/(?![/*])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\[])+/"
 # The other languages write `//` and `/* */`.
 LINE_COMMENTS = {".lua": "--.*"} | dict.fromkeys((".py", ".pyx", ".pxi", ".rb", ".r", ".R", ".jl", ".ex", ".exs"), "#.*")
 TEMPLATE_STRING_SUFFIXES = calls.JS_SUFFIXES | {".go"}
-LEFT_OPEN_RE = re.compile(r"`|/\*")
+LEFT_OPEN_RE = re.compile(r"`|(?<![^\s({;,>)])/\*")  # not the `/*` of `image/*` in a text
 CLOSED_BY = {"`": "`", "/*": "*/"}
 # Lines starting with these continue a multi-line signature or call instead of closing scopes.
 CONTINUATION_PREFIXES = (")", "]", "})", "}]", "}:")

@@ -90,6 +90,10 @@ def is_parser(path: str) -> bool:
     return path in PARSERS or path.startswith("pandas.read_")
 
 
+def all_parameters(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> list[ast.arg]:
+    return [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
+
+
 # -- recursion -----------------------------------------------------------------
 
 
@@ -97,7 +101,7 @@ def find_repeated_subproblem(function: ast.FunctionDef | ast.AsyncFunctionDef) -
     """The expression that calls `function` twice on slightly smaller arguments: `fib(n - 1) + fib(n - 2)`.
 
     None when a name says results are remembered (`memo`, `cache`, `seen`) or a table is filled in."""
-    parameters = {arg.arg for arg in function.args.args}
+    parameters = {arg.arg for arg in all_parameters(function)}
     names = parameters | {node.id for node in ast.walk(function) if isinstance(node, ast.Name)}
     if any(map(is_memory_name, names)):
         return None
@@ -217,11 +221,9 @@ def is_pure(node: ast.AST) -> bool:
 
 def mutated_paths(nodes: list[ast.AST], imports: dict[str, str]) -> set[str]:
     """Variables that may change in place: `xs.append(x)`, `xs[0] = x`, `self.total = x`, `heappush(xs, x)`."""
-    changed = [node for node in nodes if is_field_store(node)]
-    for node in nodes:
-        if isinstance(node, ast.Call) and not only_reads_arguments(node.func, imports):
-            changed += node.args
-    return receivers_methods_may_change(nodes) | set(map(variable_path, changed))
+    calls = [node for node in nodes if isinstance(node, ast.Call) and not only_reads_arguments(node.func, imports)]
+    changed = [node for node in nodes if is_field_store(node)] + [argument for call in calls for argument in call.args]
+    return receivers_methods_may_change(calls) | set(map(variable_path, changed))
 
 
 def only_reads_arguments(func: ast.AST, imports: dict[str, str]) -> bool:

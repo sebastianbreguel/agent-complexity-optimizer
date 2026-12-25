@@ -72,6 +72,7 @@ FULL_FILTERS = [
 STEP_ARGUMENT_RE = re.compile(r"\w+\s*[-+]\s*\d+")
 LITERAL_RE = re.compile(r"\d[\w.]*|true|false|null|nil|None|undefined")
 SHIFTED_VARIABLE_RE = re.compile(r"(\w+)\s*(?:[-+].*)?")  # `n`, `n - 1`, `room - sizes[i]`
+TEXT_OR_LIST_RE = re.compile(r'""|\+\s*\[')
 BRANCH_RE = re.compile(r"\?|;|(?<!:):(?!:)|\belse\b")
 # The lookaheads leave the next comma or bracket in place, so `f(xs, ys)` yields both names.
 CHANGED_NAME_RE = re.compile(
@@ -122,8 +123,8 @@ def repeats_subproblems(code: str, function: str) -> bool:
     call = re.compile(rf"(?<![\w.])(?:this\.|self\.|Self::)?{re.escape(function)}\(")
     for branch in BRANCH_RE.split(code):
         arguments = [split_arguments(branch, match.end() - 1) for match in call.finditer(branch)]
-        # Text is blanked, so `text + "a"` and `text + "b"` look the same: a call with text in it proves nothing.
-        comparable = [given for given in arguments if any(map(STEP_ARGUMENT_RE.fullmatch, given)) and '""' not in "".join(given)]
+        # Text is blanked, so `text + "a"` and `text + "b"` look the same, as `path + [0]` and `path + [1]` do: they prove nothing.
+        comparable = [given for given in arguments if any(map(STEP_ARGUMENT_RE.fullmatch, given)) and not TEXT_OR_LIST_RE.search("".join(given))]
         subproblems = [tuple(map(without_step, given)) for given in comparable]
         if len(set(subproblems)) < len(subproblems):
             return True

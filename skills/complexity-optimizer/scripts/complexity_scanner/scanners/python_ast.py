@@ -428,13 +428,9 @@ def is_list_value(node: ast.AST) -> bool:
     )
 
 
-def all_parameters(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> list[ast.arg]:
-    return [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
-
-
 def array_parameters(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     """`values` in `def f(values: np.ndarray)`."""
-    parameters = all_parameters(scope) if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else []
+    parameters = calls.all_parameters(scope) if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else []
     return {arg.arg for arg in parameters if arg.annotation and outer_type_names(arg.annotation) & {"ndarray", "NDArray"}}
 
 
@@ -492,7 +488,7 @@ def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, encl
             for name, found in plain.items()
             if len(found) == 1 and arrays.sorts_everything(found[0]) and 0 < loads[name] == top_k_reads[name]
         },
-        recursive_parameters={arg.arg for arg in scope.args.args} if recursive else set(),
+        recursive_parameters={arg.arg for arg in calls.all_parameters(scope)} if recursive else set(),
         closures=closures,
     )
 
@@ -626,7 +622,7 @@ class PythonVisitor(ast.NodeVisitor):
         # A nested def's body runs when called, not once per iteration of the loop that defines it.
         outer_loops, self.loops = self.loops, []
         outer_names = self.constant_time_names
-        params = all_parameters(node)
+        params = calls.all_parameters(node)
         self.constant_time_names = outer_names | {arg.arg for arg in params if is_constant_time_annotation(arg.annotation)}
         self.check_jit_decorators(node)
         outer_facts, self.facts = self.facts, scope_facts(node, self.scopes[-1] if self.scopes else "")
@@ -690,7 +686,7 @@ class PythonVisitor(ast.NodeVisitor):
         if node not in self.per_element_lambdas:
             self.generic_visit(node)
             return
-        params = all_parameters(node)
+        params = calls.all_parameters(node)
         names = {param.arg for param in params}
         self.loops.append(LoopFrame("lambda", names, True, changing=names))
         self.generic_visit(node)

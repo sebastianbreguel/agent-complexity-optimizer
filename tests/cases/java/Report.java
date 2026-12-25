@@ -71,4 +71,16 @@ class Report {
             Job job = jobs.remove(0); // expect: list-shift-in-loop
         }
     }
+
+    void pairsAfterText(List<Row> rows) {
+        String request = """
+            Accept: */*
+            """;
+        for (Row row : rows) {
+            for (Row other : rows) { // expect: nested-loop
+                visit(row, other);
+            }
+        }
+    }
+    /* end */
 }

@@ -7,6 +7,7 @@ from collections import Counter
 from json import loads
 
 import pandas as pd
+import yaml
 
 
 def normalize(values):
@@ -164,6 +165,11 @@ def same_file_for_every_name(path, names):
 def same_settings_for_every_name(raw, names):
     for name in names:
         print(loads(raw)[name], raw.strip())  # expect: invariant-work-in-loop
+
+
+def same_yaml_for_every_name(raw, names):
+    for name in names:
+        print(yaml.load(raw, Loader=yaml.SafeLoader)[name])  # expect: invariant-work-in-loop
 
 
 def fill_and_total(rows, cell):
