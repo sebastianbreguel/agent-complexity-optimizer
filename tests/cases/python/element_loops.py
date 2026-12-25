@@ -188,3 +188,10 @@ def nothing_to_unpack(rows, start):
         i = key = start
         out[i] = rows[key]
     return out
+
+
+def gathered_by_keyword(*, values: np.ndarray, order):
+    out = np.zeros(len(order))
+    for i, j in enumerate(order):  # expect: array-element-loop
+        out[i] = values[j]
+    return out

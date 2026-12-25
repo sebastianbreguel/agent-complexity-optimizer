@@ -202,3 +202,34 @@ export function tenRounds(rows: Row[]) {
     }
   }
 }
+
+// The scanner keeps reading after an odd `quote in a comment.
+/// handle.spawn(async { /* ... */ });
+const IMPORTS = [
+  /import [\w{}/*\s,]+ from/gm,
+];
+const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const usage = `Example: ${bold(
+  `${name}=https://example.com/r`
+)}`;
+export function pairsAfterOddQuotes(xs: number[], ys: number[]) {
+  for (const x of xs) {
+    for (const y of ys) { // expect: nested-loop
+      visit(x, y);
+    }
+  }
+}
+
+export function pairsWithNotes(xs: number[], ys: number[]) {
+  for (const x /* outer */ of xs) {
+    for (const y /* inner */ of ys) { // expect: nested-loop
+      visit(x, y);
+    }
+  }
+}
+
+export function Notes({ xs }) {
+  return <ul>{/*
+    {xs.map((x) => xs.map((y) => <li>{x + y}</li>))}
+  */}</ul>;
+}

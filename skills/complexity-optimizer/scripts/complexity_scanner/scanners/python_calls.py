@@ -42,7 +42,6 @@ EXECUTORS = {
     "concurrent.futures.ProcessPoolExecutor",
 }
 PARSERS = {"json.loads", "yaml.safe_load", "yaml.load", "tomllib.loads", "pickle.loads"}
-PARSER_METHODS = {path.split(".")[-1] for path in PARSERS}
 AGGREGATE_BUILTINS = {"max", "min", "sum"}
 AGGREGATE_METHODS = {"max", "min", "sum", "mean", "std"}
 # Calls that leave their arguments and receiver as they were; any other call may change them.
@@ -51,7 +50,7 @@ PURE_BUILTINS = {
     *("range", "repr", "reversed", "round", "set", "sorted", "str", "tuple", "zip", *AGGREGATE_BUILTINS),
 }
 PURE_METHODS = {"values", "keys", "items", "get", "index", "count", "copy", *AGGREGATE_METHODS}
-TEXT_METHODS = set(dir(str))  # a text never changes in place
+TEXT_METHODS = set(dir(str))
 EDITING_METHODS = {
     *("append", "appendleft", "extend", "insert", "add", "update", "setdefault"),
     *("pop", "popitem", "remove", "discard", "clear", "sort", "reverse"),
@@ -138,11 +137,15 @@ def is_step(node: ast.AST, parameters: set[str]) -> bool:
 
 
 def shifted_variable(node: ast.AST) -> str | None:
-    """`n`, `n - 1` and `room - sizes[i]` are "n", "n" and "room"; None for anything else, such as `text + "a"`."""
-    adds_text = isinstance(node, ast.BinOp) and isinstance(node.right, ast.Constant) and isinstance(node.right.value, str)
-    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Sub, ast.Add)) and not adds_text:
+    """`n`, `n - 1` and `room - sizes[i]` are "n", "n" and "room"; None for anything else, such as `text + "a"` or `path + [x]`."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Sub, ast.Add)) and not is_text_or_list(node.right):
         node = node.left
     return node.id if isinstance(node, ast.Name) else None
+
+
+def is_text_or_list(node: ast.AST) -> bool:
+    is_text = isinstance(node, ast.JoinedStr) or (isinstance(node, ast.Constant) and isinstance(node.value, str))
+    return is_text or isinstance(node, (ast.List, ast.Tuple))
 
 
 def subproblem(call: ast.Call) -> tuple[str, ...]:
@@ -212,26 +215,21 @@ def is_pure(node: ast.AST) -> bool:
     return True
 
 
-def mutated_paths(nodes: list[ast.AST]) -> set[str]:
+def mutated_paths(nodes: list[ast.AST], imports: dict[str, str]) -> set[str]:
     """Variables that may change in place: `xs.append(x)`, `xs[0] = x`, `self.total = x`, `heappush(xs, x)`."""
     changed = [node for node in nodes if is_field_store(node)]
     for node in nodes:
-        if isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Attribute) and node.func.attr not in PURE_METHODS:
-                changed.append(node.func.value)
-            if not only_reads_arguments(node.func):
-                changed += node.args
-    return set(map(variable_path, changed))
+        if isinstance(node, ast.Call) and not only_reads_arguments(node.func, imports):
+            changed += node.args
+    return receivers_methods_may_change(nodes) | set(map(variable_path, changed))
 
 
-def only_reads_arguments(func: ast.AST) -> bool:
-    if isinstance(func, ast.Name):
-        return func.id in PURE_BUILTINS
-    return call_name(func) in PARSER_METHODS or ast.unparse(func).startswith(("pd.read_", "pandas.read_"))
+def only_reads_arguments(func: ast.AST, imports: dict[str, str]) -> bool:
+    return (isinstance(func, ast.Name) and func.id in PURE_BUILTINS) or is_parser(imported_path(func, imports))
 
 
-def changed_receivers(nodes: list[ast.AST]) -> set[str]:
-    """Variables that a method may change: `account.withdraw(fee)`, not `name.strip()`."""
+def receivers_methods_may_change(nodes: list[ast.AST]) -> set[str]:
+    """`account` in `account.withdraw(fee)`; not `name` in `name.strip()`, as a text never changes in place."""
     methods = [node.func for node in nodes if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)]
     return {variable_path(method.value) for method in methods if method.attr not in PURE_METHODS | TEXT_METHODS}
 

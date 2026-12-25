@@ -133,3 +133,9 @@ def best(day, holding, prices):
     if day == len(prices):
         return 0
     return max(best(day + 1, True, prices), best(day + 1, False, prices))  # expect: exponential-recursion
+
+
+def paths(size, path):
+    if size == 0:
+        return [path]
+    return paths(size - 1, path + ["a"]) + paths(size - 1, path + ["b"])

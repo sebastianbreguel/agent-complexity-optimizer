@@ -27,7 +27,8 @@ ANONYMOUS_FUNCTION_RE = re.compile(
     r"(?:=>|\bfunc\s*\([^{]*|\bfunction\s*\*?\s*\([^{]*|(?:\bmove\s*|[(,=]\s*)\|[^|]*\|(?:\s*->[^{]*)?)\s*\{$"
 )
 # `.map(|path| {`: Rust runs it in place. Any other closure may be handed to a thread: `spawn_blocking(move || {`.
-ITERATOR_CLOSURE_RE = re.compile(r"\.(?:map|filter|filter_map|flat_map|for_each)\(\s*(?:move\s*)?\|[^|]*\|(?:\s*->[^{]*)?\s*\{?$")
+ITERATOR_CLOSURE_RE = re.compile(r"\.(?:map|filter|filter_map|find_map|flat_map|for_each)\(\s*(?:move\s*)?\|[^|]*\|(?:\s*->[^{]*)?\s*\{?$")
+SPAWNED_CLOSURE_RE = re.compile(r"\bspawn\w*\(\s*(?:move\s*)?\|")
 
 # Built to be shared: they own a connection pool or load locale and pattern data.
 SHARED_OBJECTS = [
@@ -69,8 +70,7 @@ FULL_FILTERS = [
 
 # `n - 1`, `row + 1`: a subproblem one step away from this one.
 STEP_ARGUMENT_RE = re.compile(r"\w+\s*[-+]\s*\d+")
-LITERAL_RE = re.compile(r'""|\d[\w.]*|true|false|null|nil|None|undefined')
-BUILDS_TEXT_RE = re.compile(r'\+\s*""|""\s*\+')
+LITERAL_RE = re.compile(r"\d[\w.]*|true|false|null|nil|None|undefined")
 SHIFTED_VARIABLE_RE = re.compile(r"(\w+)\s*(?:[-+].*)?")  # `n`, `n - 1`, `room - sizes[i]`
 BRANCH_RE = re.compile(r"\?|;|(?<!:):(?!:)|\belse\b")
 # The lookaheads leave the next comma or bracket in place, so `f(xs, ys)` yields both names.
@@ -97,7 +97,8 @@ def blocking_call_column(code: str, suffix: str, blocking: re.Pattern) -> int | 
     if match is None:
         return None
     before = code[: match.start()].rstrip()
-    handed_to_thread = suffix == ".rs" and before.endswith("|") and not ITERATOR_CLOSURE_RE.search(before)
+    in_closure = before.endswith("|") and not ITERATOR_CLOSURE_RE.search(before)
+    handed_to_thread = suffix == ".rs" and (in_closure or SPAWNED_CLOSURE_RE.search(before))
     return None if handed_to_thread else match.start()
 
 
@@ -121,8 +122,8 @@ def repeats_subproblems(code: str, function: str) -> bool:
     call = re.compile(rf"(?<![\w.])(?:this\.|self\.|Self::)?{re.escape(function)}\(")
     for branch in BRANCH_RE.split(code):
         arguments = [split_arguments(branch, match.end() - 1) for match in call.finditer(branch)]
-        # Text is blanked, so `text + "a"` and `text + "b"` look the same: a call that builds text proves nothing.
-        comparable = [given for given in arguments if any(map(STEP_ARGUMENT_RE.fullmatch, given)) and not any(map(BUILDS_TEXT_RE.search, given))]
+        # Text is blanked, so `text + "a"` and `text + "b"` look the same: a call with text in it proves nothing.
+        comparable = [given for given in arguments if any(map(STEP_ARGUMENT_RE.fullmatch, given)) and '""' not in "".join(given)]
         subproblems = [tuple(map(without_step, given)) for given in comparable]
         if len(set(subproblems)) < len(subproblems):
             return True

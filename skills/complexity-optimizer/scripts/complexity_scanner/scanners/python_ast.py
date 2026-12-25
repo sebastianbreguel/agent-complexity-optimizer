@@ -139,6 +139,7 @@ class LoopFrame:
     changing: set[str] = field(default_factory=set)  # targets plus every name the body assigns
     iterable: ast.AST | None = None
     closures: dict[str, ast.AST] = field(default_factory=dict)  # functions defined next to the loop, by name
+    imports: dict[str, str] = field(default_factory=dict)  # `calls.imported_names` of the file
 
     @cached_property
     def nodes(self) -> list[ast.AST]:
@@ -150,7 +151,7 @@ class LoopFrame:
     @cached_property
     def mutated(self) -> set[str]:
         """What the body may change in place, as written: "xs", "self.values"."""
-        return calls.mutated_paths(self.nodes)
+        return calls.mutated_paths(self.nodes, self.imports)
 
     @cached_property
     def edited(self) -> set[str]:
@@ -162,15 +163,15 @@ class LoopFrame:
         return calls.element_fields(self.nodes, self.targets, ast.Store)
 
     @cached_property
-    def calls_element_methods(self) -> bool:
-        """`account.withdraw(fee)`: it may change any field."""
-        return bool(calls.changed_receivers(self.nodes) & self.targets)
+    def methods_may_change_element(self) -> bool:
+        """`account.withdraw(fee)`, `row.cells.append(cell)`: it may change any field."""
+        return any(path.split(".")[0] in self.targets for path in calls.receivers_methods_may_change(self.nodes))
 
     def changes_elements(self, node: ast.AST) -> bool:
         """`account.balance -= fee` in a loop over `accounts`, when `node` reads the balance of every account."""
         if self.iterable is None or not calls.paths_read(self.iterable) & calls.paths_read(node):
             return False
-        if self.calls_element_methods:
+        if self.methods_may_change_element:
             return True
         if not self.written_fields:
             return False
@@ -427,9 +428,13 @@ def is_list_value(node: ast.AST) -> bool:
     )
 
 
+def all_parameters(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> list[ast.arg]:
+    return [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
+
+
 def array_parameters(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     """`values` in `def f(values: np.ndarray)`."""
-    parameters = scope.args.args if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else []
+    parameters = all_parameters(scope) if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else []
     return {arg.arg for arg in parameters if arg.annotation and outer_type_names(arg.annotation) & {"ndarray", "NDArray"}}
 
 
@@ -621,7 +626,7 @@ class PythonVisitor(ast.NodeVisitor):
         # A nested def's body runs when called, not once per iteration of the loop that defines it.
         outer_loops, self.loops = self.loops, []
         outer_names = self.constant_time_names
-        params = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
+        params = all_parameters(node)
         self.constant_time_names = outer_names | {arg.arg for arg in params if is_constant_time_annotation(arg.annotation)}
         self.check_jit_decorators(node)
         outer_facts, self.facts = self.facts, scope_facts(node, self.scopes[-1] if self.scopes else "")
@@ -685,7 +690,7 @@ class PythonVisitor(ast.NodeVisitor):
         if node not in self.per_element_lambdas:
             self.generic_visit(node)
             return
-        params = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
+        params = all_parameters(node)
         names = {param.arg for param in params}
         self.loops.append(LoopFrame("lambda", names, True, changing=names))
         self.generic_visit(node)
@@ -715,7 +720,17 @@ class PythonVisitor(ast.NodeVisitor):
         body = node.body if isinstance(node, (ast.For, ast.AsyncFor, ast.While)) else []
         changing = targets | stored_names(body)
         self.loops.append(
-            LoopFrame(kind, targets, counts, per_item, body=body, changing=changing, iterable=iterable, closures=self.facts.closures)
+            LoopFrame(
+                kind,
+                targets,
+                counts,
+                per_item,
+                body=body,
+                changing=changing,
+                iterable=iterable,
+                closures=self.facts.closures,
+                imports=self.imports,
+            )
         )
 
     def in_per_item_loop(self) -> bool:
@@ -980,7 +995,8 @@ class PythonVisitor(ast.NodeVisitor):
         """False for a `while` that reads a file until it changes, and for `config = json.loads(raw)` when each iteration edits its copy."""
         names = self.names_by_value.get(node, set())
         edits_copy = any(names & frame.edited for frame in self.loops)
-        return self.in_per_item_loop() and not edits_copy and all(map(self.is_invariant, node.args))
+        arguments = [*node.args, *(keyword.value for keyword in node.keywords)]
+        return self.in_per_item_loop() and not edits_copy and all(map(self.is_invariant, arguments))
 
     def is_invariant(self, node: ast.AST) -> bool:
         """`node` has the same value on every iteration of the innermost loop, which doesn't end here."""

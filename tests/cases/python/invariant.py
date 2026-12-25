@@ -4,6 +4,7 @@ import heapq
 import json
 import pickle
 from collections import Counter
+from json import loads
 
 import pandas as pd
 
@@ -158,3 +159,19 @@ def same_file_for_every_name(path, names):
     for name in names:
         frame = pd.read_csv(path)  # expect: invariant-work-in-loop
         print(frame[name])
+
+
+def same_settings_for_every_name(raw, names):
+    for name in names:
+        print(loads(raw)[name], raw.strip())  # expect: invariant-work-in-loop
+
+
+def fill_and_total(rows, cell):
+    for row in rows:
+        row.cells.append(cell)
+        print(sum(len(r.cells) for r in rows))  # expect: nested-loop
+
+
+def every_sheet(path, sheets):
+    for sheet in sheets:
+        print(pd.read_excel(path, sheet_name=sheet))

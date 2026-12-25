@@ -19,6 +19,22 @@ class Report {
         return sb.toString();
     }
 
+    /*
+    for (Row row : rows) {
+        for (Row other : rows) {
+            visit(row, other);
+        }
+    }
+    */
+    int totalOf(List<Row> rows) {
+        // String total = "";
+        int total = 0;
+        for (Row row : rows) {
+            total += row.count;
+        }
+        return total;
+    }
+
     void match(List<User> users, List<Order> orders) {
         for (User u : users) {
             for (Order o : orders) { // expect: nested-loop

@@ -28,7 +28,7 @@ def test_enclosing_function_name(header, suffix, expected):
 
 
 def test_strings_and_comments_are_blanked():
-    code, _ = code_only('const label = "for each item"; // for later', False, ".ts")
+    code, _ = code_only('const label = "for each item"; // for later', "", ".ts")
     assert "for" not in code
 
 

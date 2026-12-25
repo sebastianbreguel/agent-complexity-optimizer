@@ -31,3 +31,28 @@ export function words(size: number, text: string): string[] {
 export function best(day: number, holding: boolean): number {
   return day === 0 ? 0 : Math.max(best(day - 1, true), best(day - 1, false)); // expect: exponential-recursion
 }
+
+export function templates(size: number, text: string): string[] {
+  return size === 0 ? [text] : templates(size - 1, `${text}a`).concat(templates(size - 1, `${text}b`));
+}
+
+export function paths(size: number, path: string[]): string[][] {
+  return size === 0 ? [path] : paths(size - 1, [...path, 'a']).concat(paths(size - 1, [...path, 'b']));
+}
+
+export function uncached(n: number): number {
+  return n < 2 ? n : uncached(n - 1) + uncached(n - 2); /* no cache */ // expect: exponential-recursion
+}
+
+/*
+  for (const a of xs) {
+    for (const b of ys) {
+      visit(a, b);
+    }
+  }
+*/
+export function belowComment(n: number): number {
+  /* kept slow:
+     a cache would help */
+  return n < 2 ? n : belowComment(n - 1) + belowComment(n - 2); // expect: exponential-recursion
+}

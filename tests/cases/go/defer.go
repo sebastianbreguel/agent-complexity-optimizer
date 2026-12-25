@@ -40,3 +40,13 @@ func poolPerItem(urls []string) {
 		use(client, shared, url)
 	}
 }
+
+var escaper = strings.NewReplacer(`\`, `\\`)
+
+func pairsAfterRawText(xs, ys []int) {
+	for _, x := range xs {
+		for _, y := range ys { // expect: nested-loop
+			visit(x, y)
+		}
+	}
+}

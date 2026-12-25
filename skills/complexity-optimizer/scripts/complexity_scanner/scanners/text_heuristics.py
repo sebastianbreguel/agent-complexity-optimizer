@@ -8,7 +8,7 @@ inside them ("for" in a test name, a URL) never match.
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from functools import partial
+from functools import cache, partial
 from typing import NamedTuple
 
 from ..findings import MODULE_SCOPE, Finding
@@ -32,10 +32,15 @@ from .line_expressions import (
 from .naming import is_batch_name, is_batch_size_name, is_constant_name, is_hashed_name, is_retry_name, is_sequential_name, is_text_name
 from .render_path import RENDER_SUFFIXES, RENDER_TRANSFORM_RE, render_path_lines
 
-STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`')
+DOUBLE_QUOTED, SINGLE_QUOTED, BACKTICKS = (rf"{quote}(?:\\.|[^{quote}\\])*{quote}" for quote in "\"'`")
+RAW_BACKTICKS = "`[^`]*`"  # Go: `\` is a whole string
+# JavaScript: the quotes in `/["`]/` open nothing.
+REGEX_LITERAL = r"(?:^\s*|(?<=[=(,:!&|?])|(?<=[=(,:!&|?] ))/(?![/*])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\[])+/"
+# The other languages write `//` and `/* */`.
+LINE_COMMENTS = {".lua": "--.*"} | dict.fromkeys((".py", ".pyx", ".pxi", ".rb", ".r", ".R", ".jl", ".ex", ".exs"), "#.*")
 TEMPLATE_STRING_SUFFIXES = calls.JS_SUFFIXES | {".go"}
-HASH_COMMENT_SUFFIXES = {".py", ".pyx", ".pxi", ".rb", ".r", ".R", ".jl", ".ex", ".exs"}
-COMMENT_PREFIXES = ("//", "#", "*", "/*")
+LEFT_OPEN_RE = re.compile(r"`|/\*")
+CLOSED_BY = {"`": "`", "/*": "*/"}
 # Lines starting with these continue a multi-line signature or call instead of closing scopes.
 CONTINUATION_PREFIXES = (")", "]", "})", "}]", "}:")
 # What comes before a `{` on its own line when it opens the block of that header (not an array element or a bare block).
@@ -239,22 +244,30 @@ class FunctionFrame:
     remembers: bool | None = None  # keeps results of earlier calls; read once, like `TextLoop.changed`
 
 
-def code_only(line: str, in_template: bool, suffix: str) -> tuple[str, bool]:
-    """Blank out string literals and trailing comments; track multi-line template strings."""
-    if in_template:
-        end = line.find("`")
+@cache
+def strings_and_comments(suffix: str) -> re.Pattern:
+    """Whatever starts first wins: a quote inside a comment opens no string, and a `//` inside a string no comment."""
+    strings = [DOUBLE_QUOTED, SINGLE_QUOTED, RAW_BACKTICKS if suffix == ".go" else BACKTICKS]
+    if suffix in calls.JS_SUFFIXES:
+        strings.append(REGEX_LITERAL)
+    comment = LINE_COMMENTS.get(suffix, r"(?<!:)//.*|/\*.*?\*/")  # `https://` opens none
+    return re.compile(rf"(?P<string>{'|'.join(strings)})|{comment}")
+
+
+def code_only(line: str, closing: str, suffix: str) -> tuple[str, str]:
+    """Blank out string literals and drop comments.
+
+    `closing`: what ends the template string or block comment that began on an earlier line, "" outside of one."""
+    if closing:
+        end = line.find(closing)
         if end == -1:
-            return "", True
-        line, in_template = line[end + 1 :], False
-    line = STRING_RE.sub('""', line)
-    if suffix in TEMPLATE_STRING_SUFFIXES:
-        opening = line.find("`")
-        if opening != -1:
-            line, in_template = line[:opening], True
-    comment = line.find("#" if suffix in HASH_COMMENT_SUFFIXES else "--" if suffix == ".lua" else "//")
-    if comment != -1:
-        line = line[:comment]
-    return line, in_template
+            return "", closing
+        line = line[end + len(closing) :]
+    line = strings_and_comments(suffix).sub(lambda found: '""' if found["string"] else "", line)
+    opening = LEFT_OPEN_RE.search(line)
+    if opening and suffix not in LINE_COMMENTS and (opening[0] == "/*" or suffix in TEMPLATE_STRING_SUFFIXES):
+        return line[: opening.start()], CLOSED_BY[opening[0]]
+    return line, ""
 
 
 def keyword_body(code: str) -> tuple[int, int]:
@@ -465,7 +478,7 @@ def string_concat_column(code: str, string_names: set[str]) -> int | None:
 class FileContext:
     """Facts collected from the whole file before the line-by-line pass."""
 
-    lines: list[str]  # `without_comments`
+    lines: list[str]  # `without_comments`: strings are `""` here too
     suffix: str
     string_names: set[str]  # variables declared as immutable strings
     render_lines: set[int]
@@ -593,7 +606,7 @@ def function_findings(
 def declared_names(lines: list[str], pattern: re.Pattern) -> set[str]:
     names = set()
     for line in lines:
-        for match in pattern.finditer(STRING_RE.sub('""', line)):
+        for match in pattern.finditer(line):
             names.add(next(group for group in match.groups() if group))
     return names
 
@@ -610,11 +623,12 @@ def collection_declarations(code: str) -> list[tuple[int, str, bool]]:
 
 
 def file_context(lines: list[str], suffix: str) -> FileContext:
+    code = without_comments(lines, suffix)
     return FileContext(
-        lines=without_comments(lines, suffix),
+        lines=code,
         suffix=suffix,
         membership=CPP_MEMBERSHIP_RE if suffix in CPP_SUFFIXES else MEMBERSHIP_RE,
-        string_names=declared_names(lines, STRING_DECLARATION_RE) if suffix in IMMUTABLE_STRING_SUFFIXES else set(),
+        string_names=declared_names(code, STRING_DECLARATION_RE) if suffix in IMMUTABLE_STRING_SUFFIXES else set(),
         render_lines=render_path_lines(lines) if suffix in RENDER_SUFFIXES else set(),
         blocking=calls.pattern_for(suffix, calls.BLOCKING_CALLS),
         shared_object=calls.pattern_for(suffix, calls.SHARED_OBJECTS),
@@ -625,14 +639,14 @@ def file_context(lines: list[str], suffix: str) -> FileContext:
 
 
 def without_comments(lines: list[str], suffix: str) -> list[str]:
-    """Every line with its indentation and `code_only` text; one that is all comment is empty."""
+    """Every line with its indentation and `code_only` text (strings are `""`); one that is all comment is empty."""
     cleaned = []
-    in_template = False
+    closing = ""
     for raw in lines:
-        code, in_template = code_only(raw, in_template, suffix)
+        code, closing = code_only(raw, closing, suffix)
         code = code.strip()
         indentation = raw[: len(raw) - len(raw.lstrip(" \t"))]
-        cleaned.append("" if code.startswith(COMMENT_PREFIXES) or not code else indentation + code)
+        cleaned.append("" if code.startswith("#") or not code else indentation + code)
     return cleaned
 
 

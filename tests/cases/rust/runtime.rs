@@ -22,6 +22,7 @@ async fn offloaded(path: String) {
     let text = tokio::task::spawn_blocking(move || -> io::Result<String> {
         std::fs::read_to_string(&path)
     });
+    let all = spawn_blocking(move || paths.iter().map(|path| std::fs::read(path)).collect());
     std::thread::spawn(|| {
         std::thread::sleep(PAUSE);
     });
@@ -38,6 +39,7 @@ fn ten_rounds(rows: &[Row]) {
 
 async fn read_all(paths: &[String]) {
     let texts = paths.iter().map(|path| std::fs::read_to_string(path)); // expect: blocking-call-in-async
+    let first = paths.iter().find_map(|path| std::fs::read(path).ok()); // expect: blocking-call-in-async
     let sizes = paths.iter().map(|path| {
         std::fs::read(path) // expect: blocking-call-in-async
     });
