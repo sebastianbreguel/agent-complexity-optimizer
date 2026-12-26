@@ -8,9 +8,37 @@ import sys
 from pathlib import Path
 
 import pytest
+from complexity_scanner.discovery import is_test_path
 
 SCANNER = Path(__file__).resolve().parent.parent / "skills" / "complexity-optimizer" / "scripts" / "analyze_complexity.py"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+RUST_WITH_INLINE_TESTS = """
+fn before(users: &[User]) {
+    for user in users {
+        let id = Regex::new("id-[0-9]+").unwrap();
+    }
+}
+
+#[cfg(test)]
+use crate::fixtures::users;
+
+fn after(users: &[User]) {
+    for user in users {
+        let id = Regex::new("id-[0-9]+").unwrap();
+    }
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+mod tests {
+    fn helper() {
+        for user in users() {
+            let id = Regex::new("id-[0-9]+").unwrap();
+        }
+    }
+}
+"""
 
 
 def run_scanner(target: Path, *flags: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -78,6 +106,21 @@ class TestFileSelection:
     def test_include_tests(self):
         report = scan_json(FIXTURES, "--include-tests")
         assert any("__tests__" in f["path"] for f in report["findings"])
+
+    def test_test_folders_of_other_ecosystems(self):
+        assert is_test_path("Src/Json.FuzzTests/Writer.cs")
+        assert is_test_path("app/src/androidTest/java/Login.kt")
+        assert not is_test_path("plugins/Console/Commands/GenerateTest.php")  # a command that writes tests
+        assert not is_test_path("src/latest/client.ts")
+
+    def test_rust_tests_inside_a_source_file(self, repo: Path):
+        (repo / "lib.rs").write_text(RUST_WITH_INLINE_TESTS)
+
+        def functions(*flags: str) -> set[str]:
+            return {f["function"] for f in scan_json(repo, *flags)["findings"] if f["path"] == "lib.rs"}
+
+        assert functions() == {"before", "after"}
+        assert functions("--include-tests") == {"before", "helper", "after"}
 
     def test_minified_files_are_skipped(self):
         report = scan_json(FIXTURES)

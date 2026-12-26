@@ -132,7 +132,7 @@ Precision work so leads stay trustworthy on real repos:
 
 - **Python is parsed with its AST** (high confidence). It knows that `for cell in row` walks the outer element (not a cross product), that loops over `range(3)` or `UPPER_CASE` constants are bounded, that `seen: set[str]`, `self.cache = {}` or `users_by_id` are O(1) lookups, and that `while` pagination, loops whose element is a chunk/batch/page (`for chunk in chunks`, `range(0, n, batch_size)`) and `return await` inside a loop are not per-element calls. Names are matched by whole tokens, so `entries` is not a retry and `webpage` is not a page.
 - **The other languages** use line heuristics (low confidence) with the same ideas: strings and comments are blanked out, `Set`/`Map`/`HashSet` declarations are tracked, `repo.find({ where })` is a query and not a loop, and multi-line method chains and signatures are followed. An inner loop over `order.items`, `labels[order.id]` or a list loaded in the same iteration is not a cross product. Other listed extensions (Dart, Elixir, Zig, ...) get the generic patterns only.
-- **Noise is filtered before ranking:** files ignored by `.gitignore`, tests (opt in with `--include-tests`), and generated or minified files are skipped; migrations, seeds and scripts are ranked lower. Lines can be silenced with `complexity: ignore (reason)`.
+- **Noise is filtered before ranking:** files ignored by `.gitignore`, tests (opt in with `--include-tests`; Rust's `#[cfg(test)]` modules too), and generated or minified files are skipped; migrations, seeds and scripts are ranked lower. Lines can be silenced with `complexity: ignore (reason)`.
 
 ## Install
 
