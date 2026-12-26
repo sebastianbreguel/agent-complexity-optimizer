@@ -24,6 +24,7 @@ How to read it:
 - **The older version read fewer files.** It skipped `.pyx` and `.sh`, so its findings per 1,000 lines come from less code.
 - **The first two rows are optimistic.** The new rules were written from those same PRs. The held-out rows are the honest estimate: those PRs were never read while writing rules, and a change of 4 in 97 is small enough to be partly luck.
 - **Most performance PRs match no pattern.** On a third list, 93 PRs by other authors that we did read (`benchmarks/prs-dev.json`), explained stayed at 5. Those PRs add a cache, load something lazily, skip work in a special case or tune one library call. No rule over source code sees that, which is why the skill profiles after linting instead of trusting the list.
+- **The two newest rules moved nothing here.** `regex-compile-per-call` and `key-list-for-lookup` came from other merged PRs; on these 300 the totals are the same with and without them.
 - **The sample is not random.** PRs were picked by title (`perf`, "speed up", "faster") from popular repositories, and a finding on a changed line can be a coincidence.
 
 Reproduce it (needs `gh` for the first download, then runs offline in seconds):
@@ -39,6 +40,56 @@ Keep `prs-heldout.json` out of rule work: once a rule is tuned on it, the estima
 ## Linter against labeled cases
 
 [`tests/cases/`](../tests/cases/) holds small files where each line says which finding it must produce. `python3 scripts/evaluate_rules.py` reports precision and recall per rule. Every `expect` line must pass (`todo` and `todo-fp` lines lower the score on purpose), so it proves that nothing regressed, not that the linter is right on real code.
+
+## Next to other linters
+
+One scan of the same 32 public repositories (listed below), without tests or minified files. "Both" counts their findings that we also report at most two lines away.
+
+| Linter, its performance rules | Reads | It reports | Both | We report there |
+|---|---|---:|---:|---:|
+| ruff 0.17.8 | Python, 11 repositories | 3,277 | 132 | 4,934 |
+| oxlint 1.81.0 | JavaScript and TypeScript, 18 | 2,879 | 1,112 | 4,422 |
+| rubocop-performance 1.27.0 | Ruby, 2 | 589 | 31 | 1,347 |
+| PMD 7.30.0 | Java, 2 | 421 | 17 | 124 |
+
+They answer different questions, so running both makes sense. A finding of either one is a lead, and more findings does not mean better.
+
+- **What they see and we leave out:** a faster way to write one line, with the same gain at any size. `x in {"a", "b"}` instead of `x in ("a", "b")` is 2,738 of ruff's 3,277.
+- **What we see and they leave out:** cost that grows with the data. Nested loops, searches inside a loop and queries or files read inside a loop are 70% of our findings. In Python and JavaScript, ruff and oxlint mark 4% of those.
+
+Where both look for the same pattern:
+
+| Their rule | They report | Both | What we skip |
+|---|---:|---:|---|
+| `no-await-in-loop` | 1,396 | 905 | retries, pagination, scripts, bundled files |
+| `no-accumulating-spread` | 115 | 100 | fixed keys and bundled files; 8 more are reported at the copy, further down |
+| `RUF015` (`list(x)[0]`) | 67 | 40 | read once, outside a loop |
+| `Performance/Detect` | 21 | 18 | blocks of several lines (missed) |
+| `Performance/InefficientHashSearch` | 20 | 10 | `values.include?`, linear with or without the copy |
+
+This comparison found gaps of ours: copies inside `reduce` went from 36 to 100 of those 115.
+
+```bash
+ruff check --isolated --preview --output-format json REPOSITORIES \
+  --select PERF,RUF015,RUF017,SIM118,C413,C414,C419,FURB129,FURB142,FURB192,FURB145,ASYNC210,ASYNC220,ASYNC221,ASYNC222,ASYNC230,ASYNC251,PLR6201,PLC0206,PLR1730
+oxlint --disable-nested-config --react-plugin --promise-plugin --import-plugin -A all -D perf -f json REPOSITORIES
+rubocop --config rubocop.yml --format json REPOSITORIES   # the file below
+pmd check -R category/java/performance.xml -f json -d REPOSITORIES
+```
+
+```yaml
+plugins: [rubocop-performance]
+AllCops: { DisabledByDefault: true, SuggestExtensions: false, TargetRubyVersion: 3.4 }
+Performance: { Enabled: true }
+```
+
+<details><summary>Repositories and commits</summary>
+
+BurntSushi/ripgrep 496a9db, django/django bb4be85, encode/httpx e347fb5, excalidraw/excalidraw c2afe49, google/gson e44a74a, home-assistant/core 256ccf52, JamesNK/Newtonsoft.Json 52fa3ae, laravel/framework 140cabc, mastodon/mastodon aa68118, nestjs/nest ae947f4, nlohmann/json f19ae72, pandas-dev/pandas f6b3856, prometheus/prometheus e358251, shadcn-ui/ui 7d685c2, square/okhttp 2fe847b, strapi/strapi 7e5b6ac, TanStack/query 2bd4cd0, tidyverse/dplyr 819c99f, tokio-rs/tokio 5b726c6, zulip/zulip c34b907, bitwarden/server 5b1d1c0, cli/cli 0c8853f, discourse/discourse 0251c030, etcd-io/etcd f85a0b3, jellyfin/jellyfin ffe8467, langgenius/dify af06951e, matomo-org/matomo d952076, netbox-community/netbox d0ccb7f, nushell/nushell d78bff3, saleor/saleor 30e9620, signalapp/Signal-Android c05596c, traefik/traefik b66bd2d.
+
+</details>
+
+Not compared: Clippy, staticcheck, Error Prone and the .NET analyzers. They have to build each project first, which runs its code.
 
 ## Before/after pair per rule
 

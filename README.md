@@ -309,7 +309,7 @@ The [original project](https://github.com/Kappaemme-git/codex-complexity-optimiz
 
 ## Evaluation
 
-On 97 merged performance PRs by other authors, held out while writing the rules, the linter flags changed code in 13 and explains 9, at 2.8 findings per 1,000 lines. On the maintainer's own 110 PRs, where the new rules come from, it explains 39. Agents with and without the skill are not compared yet. Method and caveats: [docs/evaluation.md](docs/evaluation.md).
+On 97 merged performance PRs by other authors, held out while writing the rules, the linter flags changed code in 13 and explains 9, at 2.8 findings per 1,000 lines. On the maintainer's own 110 PRs, where the new rules come from, it explains 39. Agents with and without the skill are not compared yet. Method, caveats and a comparison with ruff, oxlint, RuboCop and PMD: [docs/evaluation.md](docs/evaluation.md).
 
 ## Roadmap
 
