@@ -877,7 +877,10 @@ class PythonVisitor(ast.NodeVisitor):
     def visit_Compare(self, node: ast.Compare) -> None:
         if calls.builds_all_to_read_one(node):
             self.add(node, "full-scan-for-first")
-        if self.depth:
+        searched = [comparator for op, comparator in zip(node.ops, node.comparators) if isinstance(op, (ast.In, ast.NotIn))]
+        if any(map(calls.lists_keys_to_find_one, searched)):
+            self.add(node, "key-list-for-lookup")
+        elif self.depth:
             for op, comparator in zip(node.ops, node.comparators):
                 # `"role" in payload` looks up a key or a substring: nobody searches a list for one literal per iteration.
                 if not isinstance(op, (ast.In, ast.NotIn)) or is_string_literal(node.left):

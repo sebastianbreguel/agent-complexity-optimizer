@@ -31,11 +31,13 @@ Every rule the linter reports, most expensive pattern first. The same text is av
 | [`repeated-scan`](#repeated-scan) | medium | TypeScript, Kotlin, Ruby |
 | [`scalar-sync-in-loop`](#scalar-sync-in-loop) | medium | Python |
 | [`full-sort-for-top-k`](#full-sort-for-top-k) | medium | Python, TypeScript, Ruby |
+| [`key-list-for-lookup`](#key-list-for-lookup) | medium | Python, TypeScript, Ruby, PHP |
 | [`regex-compile-in-loop`](#regex-compile-in-loop) | medium | TypeScript, Go, Java, Rust |
 | [`render-derived-work`](#render-derived-work) | medium | React |
 | [`stack-to-reduce`](#stack-to-reduce) | medium | Python |
 | [`full-scan-for-first`](#full-scan-for-first) | medium | Python, TypeScript, Kotlin, C#, Ruby |
 | [`jit-without-cache`](#jit-without-cache) | medium | Python |
+| [`regex-compile-per-call`](#regex-compile-per-call) | medium | Go, Java, Kotlin, C#, Rust |
 
 ## exponential-recursion
 
@@ -620,6 +622,28 @@ nearest = np.argpartition(distances, k - 1, axis=1)[:, :k]  # then sort only the
 
 **Merged fixes.** [lmcinnes/umap#1262](https://github.com/lmcinnes/umap/pull/1262), [lmcinnes/umap#1266](https://github.com/lmcinnes/umap/pull/1266), [lmcinnes/umap#1267](https://github.com/lmcinnes/umap/pull/1267)
 
+## key-list-for-lookup
+
+Every key copied to a list to look one up (Object.keys(o).includes(k), k in list(d.keys()), h.keys.include?(k)).
+
+Before:
+
+```javascript
+if (Object.keys(sizes).includes(size)) use(size);
+```
+
+After:
+
+```javascript
+if (Object.hasOwn(sizes, size)) use(size);
+```
+
+**Fix.** Ask the map itself: Object.hasOwn(o, k), m.has(k), k in d, h.key?(k), array_key_exists(k, a).
+
+**Check first.** Object.keys gives texts, so includes(1) was always false and hasOwn(o, 1) can be true. `k in o` also finds inherited keys, and PHP isset() says no when the value is null.
+
+**Merged fixes.** [element-plus/element-plus#21996](https://github.com/element-plus/element-plus/pull/21996)
+
 ## regex-compile-in-loop
 
 Regular expression compiled inside a loop (new RegExp / Pattern.compile / regexp.MustCompile).
@@ -730,3 +754,32 @@ def distance(a, b): ...
 **Check first.** The cache ignores changes in functions imported from other files, and cannot store kernels that take function arguments.
 
 **Merged fixes.** [lmcinnes/umap#1351](https://github.com/lmcinnes/umap/pull/1351), [lmcinnes/pynndescent#291](https://github.com/lmcinnes/pynndescent/pull/291), [TutteInstitute/toponymy#237](https://github.com/TutteInstitute/toponymy/pull/237)
+
+## regex-compile-per-call
+
+Regular expression with a fixed pattern compiled on every call of the function.
+
+Before:
+
+```go
+func normalize(name string) string {
+    separators := regexp.MustCompile(`[-_.]+`)
+    return separators.ReplaceAllString(name, "-")
+}
+```
+
+After:
+
+```go
+var separators = regexp.MustCompile(`[-_.]+`)
+
+func normalize(name string) string {
+    return separators.ReplaceAllString(name, "-")
+}
+```
+
+**Fix.** Compile it once: a package variable (Go), a static final field (Java), a top-level val (Kotlin), a static readonly field or [GeneratedRegex] (C#), a LazyLock (Rust).
+
+**Check first.** A package variable compiles at every start of the program, used or not, and a wrong pattern then fails at startup. In a function that runs once there is nothing to gain.
+
+**Merged fixes.** [anchore/syft#4926](https://github.com/anchore/syft/pull/4926), [kubernetes/autoscaler#10853](https://github.com/kubernetes/autoscaler/pull/10853), [DataDog/datadog-agent#57213](https://github.com/DataDog/datadog-agent/pull/57213), [infiniflow/ragflow#22851](https://github.com/infiniflow/ragflow/pull/22851)

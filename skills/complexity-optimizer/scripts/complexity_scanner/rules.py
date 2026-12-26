@@ -219,6 +219,21 @@ RULES = {
         good="var digits = regexp.MustCompile(`\\d+`)",
         trap="A shared JavaScript regex with the g or y flag keeps lastIndex between calls.",
     ),
+    "regex-compile-per-call": Rule(
+        "medium",
+        1,
+        "Regular expression with a fixed pattern compiled on every call of the function.",
+        "Compile it once: a package variable (Go), a static final field (Java), a top-level val (Kotlin), "
+        "a static readonly field or [GeneratedRegex] (C#), a LazyLock (Rust).",
+        example_language="go",
+        bad="func normalize(name string) string {\n    separators := regexp.MustCompile(`[-_.]+`)\n"
+        '    return separators.ReplaceAllString(name, "-")\n}',
+        good="var separators = regexp.MustCompile(`[-_.]+`)\n\nfunc normalize(name string) string {\n"
+        '    return separators.ReplaceAllString(name, "-")\n}',
+        trap="A package variable compiles at every start of the program, used or not, and a wrong pattern then fails at startup. "
+        "In a function that runs once there is nothing to gain.",
+        merged_fixes=("anchore/syft#4926", "kubernetes/autoscaler#10853", "DataDog/datadog-agent#57213", "infiniflow/ragflow#22851"),
+    ),
     "membership-in-loop": Rule(
         "medium",
         3,
@@ -316,6 +331,18 @@ RULES = {
         bad="rows.map((row) => <Row key={Math.random()} row={row} />)",
         good="rows.map((row) => <Row key={row.id} row={row} />)",
         trap="Remounting also reset the row's state and focus; with a stable key that state survives. React Compiler already memoizes context values.",
+    ),
+    "key-list-for-lookup": Rule(
+        "medium",
+        2,
+        "Every key copied to a list to look one up (Object.keys(o).includes(k), k in list(d.keys()), h.keys.include?(k)).",
+        "Ask the map itself: Object.hasOwn(o, k), m.has(k), k in d, h.key?(k), array_key_exists(k, a).",
+        example_language="javascript",
+        bad="if (Object.keys(sizes).includes(size)) use(size);",
+        good="if (Object.hasOwn(sizes, size)) use(size);",
+        trap="Object.keys gives texts, so includes(1) was always false and hasOwn(o, 1) can be true. "
+        "`k in o` also finds inherited keys, and PHP isset() says no when the value is null.",
+        merged_fixes=("element-plus/element-plus#21996",),
     ),
     "full-scan-for-first": Rule(
         "medium",

@@ -179,13 +179,14 @@ STRING_DECLARATION_RE = re.compile(
 # -- enclosing function names --------------------------------------------------
 
 FUNCTION_MODIFIERS = r"(?:(?:public|private|protected|internal|static|async|override|final|abstract|virtual|readonly|export|default)\s+)"
+RETURN_TYPE = r"(?:(?!(?:class|record)\s)[\w<>\[\],.?]+\s+)?"  # `class Linter(rules: List<Rule>) {` declares no function
 FUNCTION_RE = re.compile(
     r"\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)\s*[<(]"
     r"|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)[^=]*=>|[A-Za-z_$][\w$]*\s*=>)"
     r"|\b(?:def|fn|func|fun)\s+(?:\([^)]*\)\s*)?([A-Za-z_][\w!?]*)"
-    rf"|^{FUNCTION_MODIFIERS}*(?:[\w<>\[\],.?]+\s+)?([A-Za-z_$][\w$]*)\s*\([^;]*\)\s*(?::\s*[^{{;=]+)?(?:throws\s+[\w.,\s]+)?\{{\s*$"
+    rf"|^{FUNCTION_MODIFIERS}*{RETURN_TYPE}([A-Za-z_$][\w$]*)\s*\([^;]*\)\s*(?::\s*[^{{;=]+)?(?:throws\s+[\w.,\s]+)?\{{\s*$"
     # `private async load(` / `async run(input?: {`: a modifier before `name(` means a declaration, never a call.
-    rf"|^{FUNCTION_MODIFIERS}+(?:[\w<>\[\],.?]+\s+)?([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\("
+    rf"|^{FUNCTION_MODIFIERS}+{RETURN_TYPE}([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\("
     r"|^(constructor)\s*\("
 )
 CONTROL_WORDS = {
@@ -205,6 +206,7 @@ CONTROL_WORDS = {
     "unless",
     "using",
     "lock",
+    "new",
 }
 
 
@@ -541,6 +543,7 @@ class FileContext:
     """Facts collected from the whole file before the line-by-line pass."""
 
     lines: list[str]  # `without_comments`: strings are `""` here too
+    raw_lines: list[str]
     suffix: str
     string_names: set[str]  # variables declared as immutable strings
     render_lines: set[int]
@@ -550,6 +553,8 @@ class FileContext:
     shared_object: re.Pattern | None
     invariant_aggregate: re.Pattern | None
     full_filter: tuple[re.Pattern, re.Pattern] | None
+    key_list: re.Pattern | None
+    fixed_regex: re.Pattern | None
 
 
 def is_linear(collection: str, declared: dict[str, bool]) -> bool:
@@ -646,12 +651,13 @@ def constructor_arguments(line: CodeLine, constructor: re.Match, lines: list[str
 
 
 def function_findings(
-    code: str, loops: list[TextLoop], line_loops: list[TextLoop], frames: list[FunctionFrame], context: FileContext
+    line: CodeLine, loops: list[TextLoop], line_loops: list[TextLoop], frames: list[FunctionFrame], context: FileContext
 ) -> list[tuple[str, int]]:
     """(kind, loop depth) of patterns that depend on the function around the line."""
     if not frames:
         return []
     found = []
+    code = line.code
     innermost = frames[-1]
     column = calls.blocking_call_column(code, context.suffix, context.blocking) if innermost.is_async and context.blocking else None
     if column is not None:
@@ -663,6 +669,12 @@ def function_findings(
             innermost.remembers = calls.remembers_results(calls.block_text(context.lines, innermost.first_line, innermost.indent))
         if not innermost.remembers:
             found.append(("exponential-recursion", 1))
+    column = calls.fixed_regex_column(code, context.raw_lines[line.number - 1], context.suffix, context.fixed_regex) if context.fixed_regex else None
+    if column is not None and not loop_depth(loops_covering(loops, line_loops, column)):
+        function = next((frame.name for frame in reversed(frames) if frame.name), "")
+        anonymous = [context.lines[frame.first_line - 1] for frame in frames if not frame.name]
+        if function and not calls.runs_once(function, [code, *anonymous]):
+            found.append(("regex-compile-per-call", 1))
     return found
 
 
@@ -689,6 +701,7 @@ def file_context(lines: list[str], suffix: str) -> FileContext:
     code = without_comments(lines, suffix)
     return FileContext(
         lines=code,
+        raw_lines=lines,
         suffix=suffix,
         membership=CPP_MEMBERSHIP_RE if suffix in CPP_SUFFIXES else MEMBERSHIP_RE,
         string_names=declared_names(code, STRING_DECLARATION_RE) if suffix in IMMUTABLE_STRING_SUFFIXES else set(),
@@ -697,6 +710,8 @@ def file_context(lines: list[str], suffix: str) -> FileContext:
         shared_object=calls.pattern_for(suffix, calls.SHARED_OBJECTS),
         invariant_aggregate=calls.pattern_for(suffix, calls.INVARIANT_AGGREGATES),
         full_filter=calls.full_filter(suffix),
+        key_list=calls.pattern_for(suffix, calls.KEY_LISTS),
+        fixed_regex=calls.pattern_for(suffix, calls.FIXED_REGEXES),
         per_iteration=[(kind, pattern) for kind, pattern, suffixes in PER_ITERATION_PATTERNS if suffixes is None or suffix in suffixes],
     )
 
@@ -781,11 +796,15 @@ def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
         if loops or line_loops:
             found += line_findings(line, loops, line_loops, context, declared, function)
             found += repeated_work(line, loops, line_loops, context)
-        found += function_findings(code, loops, line_loops, functions, context)
+        found += function_findings(line, loops, line_loops, functions, context)
+        key_list = context.key_list.search(code) if context.key_list else None
         whole_passes = [
             ("full-scan-for-first", calls.filter_for_first_column(code, previous, *context.full_filter) if context.full_filter else None),
             ("full-sort-for-top-k", sort_for_top_k_column(code)),
+            ("key-list-for-lookup", key_list.start() if key_list else None),
         ]
+        if key_list:
+            found = [(kind, depth) for kind, depth in found if kind != "membership-in-loop"]  # the same search, and a set isn't needed
         found += [(rule, loop_depth(loops_covering(loops, line_loops, column))) for rule, column in whole_passes if column is not None]
         if calls.LOCALE_COMPARATOR_RE.search(code):
             found.append(("construct-in-loop", loop_depth(loops) + 1))

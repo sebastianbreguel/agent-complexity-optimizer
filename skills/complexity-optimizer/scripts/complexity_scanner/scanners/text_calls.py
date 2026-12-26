@@ -3,7 +3,7 @@
 import re
 
 from .line_expressions import IDENT_RE, closing_bracket, split_arguments
-from .naming import is_memory_name
+from .naming import is_memory_name, is_setup_name
 
 JS_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
 JSX_SUFFIXES = {".jsx", ".tsx"}
@@ -68,6 +68,32 @@ FULL_FILTERS = [
     ),
     ({".cs"}, r"\.(?:Where\(|Count\((?=\s*\w+\s*=>))", rf"(?:\.Count\(\))?\s*{IS_ANY}"),
 ]
+
+# `Object.keys(sizes).includes(size)`: a list of every key, built and searched to look one up. A name in capitals is a fixed table.
+EXPRESSION = r"(?:[^(),]|\([^()]*\))+"
+KEY_LISTS = [
+    (
+        JS_SUFFIXES,
+        rf"(?:\bObject\.keys\((?![\w$.]*\b[A-Z][\w$]*\)){EXPRESSION}\)|\bArray\.from\({EXPRESSION}\.keys\(\)\)|\[\.\.\.{EXPRESSION}\.keys\(\)\])"
+        rf"\.(?:includes\(|indexOf\({EXPRESSION}\)\s*(?:[!=]==?\s*-1|>\s*-1|>=\s*0|<\s*0))",
+    ),
+    ({".rb"}, r"(?:(?<!\w)(?![A-Z])\w+|[)\]])&?\.keys&?\.(?:include|member)\?"),
+    ({".php"}, rf"\bin_array\({EXPRESSION},\s*array_keys\((?![\w\\]*(?:::)?[A-Z][A-Z0-9_]*\)){EXPRESSION}\)"),
+]
+
+# A pattern written in place never changes, so compiling it once is enough.
+FIXED_REGEXES = [
+    ({".go"}, r'(?<![\w.])regexp\.(?:(?:Must)?Compile(?:POSIX)?\(\s*""\s*\)|Match(?:String|Reader)?\(\s*"",)'),
+    ({".java", ".scala"}, r'\bPattern\.compile\(\s*""\s*[,)]|\.(?:matches|replaceAll|replaceFirst)\(\s*""\s*[,)]'),
+    (KOTLIN_SUFFIXES, r'(?<![\w.])Regex\(\s*(?:"")+\s*[,)]|(?:"")+\.toRegex\('),
+    ({".cs"}, r'\bnew\s+Regex\(\s*@?""\s*[,)]'),
+    ({".rs"}, r'\bRegex::new\(\s*r?#*""#*\s*\)'),
+]
+KOTLIN_TEMPLATE_RE = re.compile(r"\$(?:\{|[A-Za-z_])")  # `Regex("$word+")`: another pattern each time
+# What surrounds a compiled pattern that somebody keeps: `return `, `this.date = `, `Date: `; not `val date = `.
+KEEPS_PATTERN_RE = re.compile(r'(?:return|fun\b.*=|[\w.$\[\]"]+\s*(?:(?:\?\?)?=|:(?!=)))?\s*')
+END_OF_VALUE_RE = re.compile(r'(?:\.unwrap\(\)|\.expect\(""\)|\?|!!)*[\s;,)}\]]*')
+RUNS_ONCE_RE = re.compile(r"[Ll]azy|[Oo]nce|get_or_init|\bstatic\s+(?:ref\s+)?\w+\s*:")
 
 # `n - 1`, `row + 1`: a subproblem one step away from this one.
 STEP_ARGUMENT_RE = re.compile(r"\w+\s*[-+]\s*\d+")
@@ -163,6 +189,22 @@ def filter_for_first_column(code: str, previous: str, filtering: re.Pattern, rea
         if end >= len(above) and reads_first.match(text, end):
             return max(0, match.start() - len(above))
     return None
+
+
+def fixed_regex_column(code: str, raw: str, suffix: str, fixed_regex: re.Pattern) -> int | None:
+    """Where a pattern that never changes is compiled to be used once; None when the compiled pattern is kept."""
+    match = fixed_regex.search(code)
+    if match is None or (suffix in KOTLIN_SUFFIXES and KOTLIN_TEMPLATE_RE.search(raw)):
+        return None
+    after = code[closing_bracket(code, code.index("(", match.start())) + 1 :]
+    returns_pattern = "Match" not in match.group()
+    kept = returns_pattern and KEEPS_PATTERN_RE.fullmatch(code[: match.start()]) and END_OF_VALUE_RE.fullmatch(after)
+    return None if kept else match.start()
+
+
+def runs_once(function: str, headers: list[str]) -> bool:
+    """`function` prepares something, or one of `headers` hands its body to a `once.Do(` or a `LazyLock::new(`."""
+    return is_setup_name(function) or any(map(RUNS_ONCE_RE.search, headers))
 
 
 def full_filter(suffix: str) -> tuple[re.Pattern, re.Pattern] | None:

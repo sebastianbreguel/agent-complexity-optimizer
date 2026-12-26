@@ -4,7 +4,7 @@ import ast
 from collections.abc import Iterable
 
 from .array_patterns import call_name
-from .naming import is_memory_name
+from .naming import is_constant_name, is_memory_name
 
 HTTP_VERBS = ("get", "post", "put", "patch", "delete", "head", "request")
 # Each one holds the event loop until it returns.
@@ -171,6 +171,15 @@ def copied_to_read_one_end(node: ast.Subscript) -> ast.AST | None:
     """`cache` in `list(cache)[0]` or `list(cache)[-1]`, where `next(iter(cache))` or `next(reversed(cache))` reads one element."""
     copies = isinstance(node.value, ast.Call) and ast.unparse(node.value.func) == "list" and len(node.value.args) == 1
     return node.value.args[0] if copies and ast.unparse(node.slice) in {"0", "-1"} else None
+
+
+def lists_keys_to_find_one(container: ast.AST) -> bool:
+    """The `list(prices.keys())` of `name in list(prices.keys())`, where `name in prices` reads one entry."""
+    if not (isinstance(container, ast.Call) and ast.unparse(container.func) in {"list", "tuple"} and len(container.args) == 1):
+        return False
+    keys = container.args[0]
+    calls_keys = isinstance(keys, ast.Call) and isinstance(keys.func, ast.Attribute) and keys.func.attr == "keys" and not keys.args
+    return calls_keys and not is_constant_name(call_name(keys.func.value))
 
 
 def builds_all_to_read_one(node: ast.Subscript | ast.Compare | ast.Call) -> bool:

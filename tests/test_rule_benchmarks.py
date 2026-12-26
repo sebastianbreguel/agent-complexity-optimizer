@@ -7,14 +7,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from benchmark_rules import JS_RUNNER, NOT_MEASURED, RESULTS, TARGET, full_size, load_pair, pairs, render, run_shell, task
+from benchmark_rules import JS_RUNNER, NOT_MEASURED, RESULTS, TARGET, full_size, load_pair, pairs, render, run_go, run_shell, task
 from complexity_scanner.rules import RULES
 from complexity_scanner.scanners import scan_source
 
 PAIRS = pairs()
 SIZES = [0, 1, 2, 3, 10, 25]
 # `before` runs these; every other pair has the slow pattern in `before` itself.
-SLOW_HELPERS = {"await-in-loop": "one_by_one", "blocking-call-in-async": "blocking_handler"}
+SLOW_HELPERS = {
+    "await-in-loop": "one_by_one",
+    "blocking-call-in-async": "blocking_handler",
+    "regex-compile-per-call": "normalizeCompiling",
+}
 
 
 def plain(value: Any) -> Any:
@@ -55,6 +59,12 @@ def test_javascript_pair_returns_the_same(path: Path) -> None:
     command = ["node", str(JS_RUNNER), "check", str(path), *map(str, SIZES)]
     checked = json.loads(subprocess.run(command, check=True, capture_output=True, text=True).stdout)
     assert checked == [{"n": n, "same": True} for n in SIZES]
+
+
+@pytest.mark.skipif(not shutil.which("go"), reason="needs go")
+@pytest.mark.parametrize("path", with_suffix(".go"))
+def test_go_pair_returns_the_same(path: Path) -> None:
+    assert run_go(path, "check", *map(str, SIZES)) == [{"n": n, "same": True} for n in SIZES]
 
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")

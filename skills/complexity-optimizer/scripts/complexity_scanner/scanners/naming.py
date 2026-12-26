@@ -21,6 +21,8 @@ HASHED_NAME_TOKENS = {"map", "dict", "set", "lookup", "index", "cache", "registr
 HASHED_PREFIX_TOKENS = {"seen", "visited"}
 # Singular names people give to one text, where `includes` looks for a substring.
 TEXT_NAME_TOKENS = {"text", "string", "str", "name", "path", "url", "line", "content", "message", "html", "title", "label", "word", "filename"}
+# `NewParser`, `init`, `main`: runs once, or once per object it builds.
+SETUP_TOKENS = {"main", "init", "initialize", "setup", "new", "constructor", "register", "configure"}
 # `memo`, `price_cache`, `seenIds`: a function that uses one keeps the results of earlier calls.
 MEMORY_TOKENS = {"memo", "memoize", "memoized", "cache", "cached", "seen", "visited"}
 UPPER_CONSTANT_RE = re.compile(r"^_*[A-Z][A-Z0-9_]*[A-Z0-9]$")
@@ -38,6 +40,11 @@ def is_hashed_name(name: str) -> bool:
 
 def is_memory_name(name: str) -> bool:
     return bool(MEMORY_TOKENS & set(name_tokens(name)))
+
+
+def is_setup_name(name: str) -> bool:
+    tokens = name_tokens(name)
+    return bool(tokens) and tokens[0] in SETUP_TOKENS
 
 
 def is_text_name(name: str) -> bool:
