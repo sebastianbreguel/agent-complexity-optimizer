@@ -133,7 +133,7 @@ class LoopFrame:
     targets: set[str]
     counts: bool  # multiplies the cost; False for bounded loops, retries, walks over this iteration's data and advancing pointers
     per_item: bool = True  # runs once per data element: not a while/pagination, batch, retry or bounded loop
-    fresh: set[str] = field(default_factory=set)  # names reassigned in the body: this iteration's data
+    fresh: set[str] = field(default_factory=set)  # names the body gives a new value: this iteration's data; not `ids = ids[n:]`
     restarted: set[str] = field(default_factory=set)  # names the body sets back to a constant: `line = b""`
     body: list[ast.stmt] = field(default_factory=list)
     changing: set[str] = field(default_factory=set)  # targets plus every name the body assigns

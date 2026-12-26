@@ -59,13 +59,16 @@ BLOCK_LOOP_RE = re.compile(
     r"\s*(?:\([^)]*\)\s*)?(?:\{|do\b)"
 )
 # `if used < items.count {`, `let first = match rows.first() {`: the brace opens the statement's block, not a callback of `count`.
-STATEMENT_RE = re.compile(r"(?:\}\s*)?(?:else\s+)?(?:if|for|while|switch|guard)\b|(?:.*\W)?match\s")
+STATEMENT_RE = re.compile(r"(?:\}\s*)?(?:else\s+)?(?:if|for|while|switch|guard)\b|(?:.*\W)?match\s(?!\s*[=:])")
+# They stop at the element they look for; `kept.filter(...)` inside a `reduce` trims the result instead.
+FIND_METHODS = {"find", "findIndex", "findLast", "findLastIndex", "some", "any", "any?", "detect", "position", "first", "firstOrNull", "indexOfFirst"}
 ACCUMULATOR_METHODS = {"reduce", "reduceRight", "fold", "inject"}
 # Kotlin `it` and Swift `$0` name the element of a block without explicit parameters.
 IMPLICIT_BLOCK_PARAMS = frozenset({"it", "$0"})
 CALLBACK_PARAMS_RE = re.compile(r"\s*(?:async\s+)?(?:\(([^)]*)\)|\|([^|]*)\||([A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*)\s*(?:=>|->))")
 # `for (let side = 0; side < 2; side++)`, Lua `for side = 1, 2 do`: a fixed number of rounds.
 FIXED_ROUNDS_RE = re.compile(r"\bfor\b[^;]*;\s*\w+\s*<=?\s*(\d+)\s*;|\bfor\s+\w+\s*=\s*\d+\s*,\s*(\d+)\s+do\b")
+TYPE_ANNOTATION_RE = re.compile(r"\??:[^{}]*$")  # `: Row` of `{ id }: Row`; not the `: rowId` of `{ id: rowId }`
 # `rows.map(({` with the names on the next lines, up to `}) => {`.
 OPEN_PARAMS_RE = re.compile(r"\s*(?:async\s*)?\(\s*[\[{]?$")
 # `.find({ where })` or `.filter("x")` take options, not a callback: a query builder call, not a loop.
@@ -231,7 +234,7 @@ class TextLoop:
     repeats_pass: bool = False  # `.map(...)` after `.filter(...)`: one more pass over a collection already reported
     fresh: set[str] = field(default_factory=set)  # names the body gives a new value: this iteration's data; not `data = {...data, x}`
     callback_below: bool = False  # `rows.reduce(`: the callback starts on the next line
-    reads_params: bool = False  # its parameters go on in the next lines
+    param_lines: list[str] = field(default_factory=list)  # its parameters so far, while they go on in the next lines
     changed: set[str] | None = None  # read once: a loop of n lines may ask n times
     unclosed: int = 0  # brackets of a callback still open at the end of the line
 
@@ -251,12 +254,13 @@ class TextLoop:
         if self.callback_below:
             self.callback_below = False
             match = CALLBACK_PARAMS_RE.match(code)
-            self.reads_params = not match and OPEN_PARAMS_RE.match(code) is not None
+            self.param_lines = [code] if not match and OPEN_PARAMS_RE.match(code) else []
             self.bind(callback_names(match, self.method))
-        elif self.reads_params:
-            params, arrow, _ = code.partition("=>")
-            self.bind(IDENT_RE.findall(params))
-            self.reads_params = not arrow
+        elif self.param_lines:
+            self.param_lines.append(code)
+            if "=>" in code:
+                self.bind(callback_names(CALLBACK_PARAMS_RE.match(" ".join(self.param_lines)), self.method))
+                self.param_lines = []
 
     def bind(self, names: list[str]) -> None:
         self.targets |= set(names)
@@ -373,8 +377,8 @@ def keyword_loop(line: CodeLine, enclosing: list[TextLoop]) -> TextLoop | None:
 def callback_names(match: re.Match | None, method: str) -> list[str]:
     """Names a callback binds to its element. The last one is the whole collection: `(x, i, all) => all.indexOf(x) === i`."""
     params = next(filter(None, match.groups()), "") if match else ""
-    names = IDENT_RE.findall(params)
-    return names if re.search(r"[{\[]", params) else names[: 3 if method in ACCUMULATOR_METHODS else 2]
+    element_params = split_arguments(f"({params})", 0)[: 3 if method in ACCUMULATOR_METHODS else 2]
+    return [name for param in element_params for name in IDENT_RE.findall(TYPE_ANNOTATION_RE.sub("", param))]
 
 
 def callback_loops(line: CodeLine, enclosing: list[TextLoop], opened: list[TextLoop], chain: "Chain") -> list[TextLoop]:
@@ -395,12 +399,13 @@ def callback_loops(line: CodeLine, enclosing: list[TextLoop], opened: list[TextL
         outer = loops_covering(enclosing, still_open, start)
         fixed = is_constant_name(collection_name(receiver)) or is_small_literal(receiver)
         body = callback_body(code, call)
+        own_data = follows_loops(receiver, outer) and not (method in FIND_METHODS and is_growing_result(receiver, outer))
         loop = TextLoop(
             line.number,
             line.indent,
             "",
             set(IMPLICIT_BLOCK_PARAMS) if call.re is BLOCK_LOOP_RE and not names else set(),
-            counts=not (fixed or follows_loops(receiver, outer)),
+            counts=not (fixed or own_data),
             per_item=not fixed,
             outer=outer,
             body=body,
@@ -408,7 +413,7 @@ def callback_loops(line: CodeLine, enclosing: list[TextLoop], opened: list[TextL
             repeats_pass=chain.looped and code.startswith("."),
             unclosed=open_brackets(code[call.end() - 1 :]) if body[1] == len(code) else 0,
             callback_below=call.end() == len(code),
-            reads_params=OPEN_PARAMS_RE.match(code, call.end()) is not None,
+            param_lines=[code[call.end() :]] if OPEN_PARAMS_RE.match(code, call.end()) else [],
         )
         loop.bind(names)
         loops.append(loop)
@@ -472,6 +477,11 @@ def follows_loops(collection: str, loops: list[TextLoop]) -> bool:
     """`collection` comes from the current iteration of `loops`, so walking it is not a cross product."""
     words = {*IDENT_RE.findall(collection), *WORD_RE.findall(collection)}  # `$row` in PHP, `order` of `order$items` in R
     return walks_iteration_data(collection, {word for word in words if is_iteration_data(word, loops)})
+
+
+def is_growing_result(collection: str, loops: list[TextLoop]) -> bool:
+    """`collection` is what a `reduce` adds to with every row, so a search in it takes longer each time: `acc.includes(row.id)`."""
+    return collection in {loop.accumulator for loop in loops if loop.counts and loop.accumulator}
 
 
 def is_per_item(loops: list[TextLoop]) -> bool:
@@ -580,7 +590,8 @@ def line_findings(
     if membership:
         loops = loops_at(membership.start())
         collection = searched_collection(code, membership)
-        if loop_depth(loops) and is_linear(collection, declared) and not follows_loops(collection, loops):
+        own_data = follows_loops(collection, loops) and not is_growing_result(collection, loops)
+        if loop_depth(loops) and is_linear(collection, declared) and not own_data:
             found.append(("membership-in-loop", loop_depth(loops)))
     sort = SORT_RE.search(code)
     if sort:
@@ -798,13 +809,15 @@ def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
             found += line_findings(line, loops, line_loops, context, declared, function)
             found += repeated_work(line, loops, line_loops, context)
         found += function_findings(line, loops, line_loops, functions, context, function)
-        key_list = context.key_list.search(code) if context.key_list else None
+        key_lookup = context.key_list.search(code) if context.key_list else None
+        # Kotlin's `.filter { }` over a `Flow` or a sequence stops at the first match, and only the lines above say which one it is.
+        line_above = "" if suffix in calls.KOTLIN_SUFFIXES else previous
         whole_passes = [
-            ("full-scan-for-first", calls.filter_to_read_one_column(code, previous, *context.full_filter) if context.full_filter else None),
+            ("full-scan-for-first", calls.filter_to_read_one_column(code, line_above, *context.full_filter) if context.full_filter else None),
             ("full-sort-for-top-k", sort_for_top_k_column(code)),
-            ("key-list-for-lookup", key_list.start() if key_list else None),
+            ("key-list-for-lookup", key_lookup.start() if key_lookup else None),
         ]
-        if key_list:
+        if key_lookup:
             found = [(kind, depth) for kind, depth in found if kind != "membership-in-loop"]  # the same search, and a set isn't needed
         found += [(rule, loop_depth(loops_covering(loops, line_loops, column))) for rule, column in whole_passes if column is not None]
         if calls.LOCALE_COMPARATOR_RE.search(code):

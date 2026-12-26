@@ -147,3 +147,38 @@ export function reassigned(rows: Row[]) {
   }, []);
   return { ids, byId, cells };
 }
+
+export function uniqueRows(rows: Row[]) {
+  return rows.reduce<string[]>(
+    (acc, row) => {
+      if (!acc.includes(row.id)) acc.push(row.id); // expect: membership-in-loop
+      return acc;
+    },
+    [],
+  );
+}
+
+export function uniqueTags(posts: Post[]) {
+  return posts.map((post) =>
+    post.tags.reduce<string[]>((acc, tag) => {
+      if (!acc.includes(tag)) acc.push(tag); // the tags of one post
+      return acc;
+    }, []),
+  );
+}
+
+export function grouped(rows: Row[]) {
+  return rows.reduce<Group[]>((groups, row) => {
+    const group = groups.find((g) => g.day === row.day); // expect: nested-loop
+    if (group) group.rows.push(row);
+    else groups.push({ day: row.day, rows: [row] });
+    return groups;
+  }, []);
+}
+
+export function shared(rows: Row[]) {
+  return rows.reduce<string[]>(
+    (common, row) => common.filter((tag) => row.tags.includes(tag)), // fewer each time
+    rows[0].tags,
+  );
+}

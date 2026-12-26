@@ -78,3 +78,7 @@ func longest(names []string) []string {
 var version = sync.OnceValue(func() *Version {
 	return parse(regexp.MustCompile(`v\d+`))
 })
+
+func isNonce(nonce string) bool {
+	return regexp.MustCompile("^[a-f0-9]+$").MatchString(nonce) // expect: regex-compile-per-call
+}

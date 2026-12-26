@@ -47,3 +47,25 @@ export function secondCallback(rows: Row[], ids: string[]) {
 export function allButLast(xs: number[]) {
   return xs.sort((a, b) => a - b).slice(0, -1);
 }
+
+export function repeated(values: string[]) {
+  return values.filter(
+    (value: string, index: number, all: string[]) => all.indexOf(value) !== index, // expect: membership-in-loop
+  );
+}
+
+export function repeatedInLongForm(values: string[]) {
+  return values.filter(
+    (
+      value: string,
+      index: number,
+      all: string[],
+    ) => all.indexOf(value) !== index, // expect: membership-in-loop
+  );
+}
+
+export function tagged(posts: Post[], tag: string) {
+  return posts.filter(
+    ({ tags, title }: Post, index: number) => tags.includes(tag) || index === 0 || title.includes(tag),
+  );
+}

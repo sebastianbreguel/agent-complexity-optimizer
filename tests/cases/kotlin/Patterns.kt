@@ -18,6 +18,14 @@ class Patterns {
         return lazyPattern.findAll(text).map { it.value }.toList()
     }
 
+    fun isWord(text: String): Boolean {
+        return Pattern.compile("\\w+").matcher(text).matches() // expect: regex-compile-per-call
+    }
+
+    fun startsWith(word: String, text: String): Boolean {
+        return Pattern.compile("^$word").matcher(text).find()
+    }
+
     fun hasToken(token: String, text: String): Boolean {
         return Regex("\\b$token\\b").containsMatchIn(text)
     }

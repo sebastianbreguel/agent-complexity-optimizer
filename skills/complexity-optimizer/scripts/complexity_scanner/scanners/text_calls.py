@@ -69,14 +69,14 @@ FULL_FILTERS = [
     ({".cs"}, r"\.(?:Where\(|Count\((?=\s*\w+\s*=>))", rf"(?:\.Count\(\))?\s*{IS_ANY}"),
 ]
 
-# `Object.keys(sizes).includes(size)`: a list of every key, built and searched to look one up. A name in capitals is a fixed table.
+# `Object.keys(sizes).includes(size)`: a list of every key, built and searched to look one up. An enum (`Theme`) or a constant (`SIZES`) has few.
 EXPRESSION = r"(?:[^(),]|\([^()]*\))+"
-CAPITALIZED = r"[\w$.]*\b[A-Z][\w$]*"
+ENUM_OR_CONSTANT = r"[\w$.]*\b[A-Z][\w$]*"
 KEY_LISTS = [
     (
         JS_SUFFIXES,
-        rf"(?:\bObject\.keys\((?!{CAPITALIZED}\)){EXPRESSION}\)"
-        rf"|\bArray\.from\((?!{CAPITALIZED}\.keys\(){EXPRESSION}\.keys\(\)\)|\[\.\.\.(?!{CAPITALIZED}\.keys\(){EXPRESSION}\.keys\(\)\])"
+        rf"(?:\bObject\.keys\((?!{ENUM_OR_CONSTANT}\)){EXPRESSION}\)"
+        rf"|\bArray\.from\((?!{ENUM_OR_CONSTANT}\.keys\(){EXPRESSION}\.keys\(\)\)|\[\.\.\.(?!{ENUM_OR_CONSTANT}\.keys\(){EXPRESSION}\.keys\(\)\])"
         rf"\.(?:includes\(|indexOf\({EXPRESSION}\)\s*(?:[!=]==?\s*-1|>\s*-1|>=\s*0|<\s*0))",
     ),
     ({".rb"}, r"(?:(?<!\w)(?![A-Z])\w+|[)\]])&?\.keys&?\.(?:include|member)\?"),
@@ -87,7 +87,7 @@ KEY_LISTS = [
 FIXED_REGEXES = [
     ({".go"}, r'(?<![\w.])regexp\.(?:(?:Must)?Compile(?:POSIX)?\(\s*""\s*\)|Match(?:String|Reader)?\(\s*"",)'),
     ({".java", ".scala"}, r'\bPattern\.compile\(\s*""\s*[,)]|\.(?:matches|replaceAll|replaceFirst)\(\s*""\s*[,)]'),
-    (KOTLIN_SUFFIXES, r'(?<![\w.])Regex\(\s*(?:"")+\s*[,)]|(?:"")+\.toRegex\('),
+    (KOTLIN_SUFFIXES, r'(?:(?<![\w.])Regex|\bPattern\.compile)\(\s*(?:"")+\s*[,)]|(?:"")+\.toRegex\('),
     ({".cs"}, r'\bnew\s+Regex\(\s*@?""\s*[,)]'),
     ({".rs"}, r'\bRegex::new\(\s*r?#*""#*\s*\)'),
 ]
@@ -95,7 +95,7 @@ KOTLIN_TEMPLATE_RE = re.compile(r"\$(?:\{|[A-Za-z_])")  # `Regex("$word+")`: ano
 # What surrounds a compiled pattern that somebody keeps: `return `, `this.date = `, `Date: `; not `val date = `.
 KEEPS_PATTERN_RE = re.compile(r'(?:return|fun\b.*=|[\w.$\[\]"]+\s*(?:(?:\?\?)?=|:(?!=)))?\s*')
 END_OF_VALUE_RE = re.compile(r'(?:\.unwrap\(\)|\.expect\(""\)|\?|!!)*[\s;,)}\]]*')
-RUNS_ONCE_RE = re.compile(r"\b[Ll]azy(?:Lock|Cell|_static)?\b|[Oo]nce(?:Lock|Cell|Func|Values?)?\b|once_cell|get_or_init|\bstatic\s+(?:ref\s+)?\w+\s*:")
+RUNS_ONCE_RE = re.compile(r"\b[Ll]azy(?:Lock|Cell|_static)?\b|(?:\b[Oo]|O)nce(?:Lock|Cell|Func|Values?)?\b|once_cell|get_or_init|\bstatic\s+(?:ref\s+)?\w+\s*:")
 
 # `n - 1`, `row + 1`: a subproblem one step away from this one.
 STEP_ARGUMENT_RE = re.compile(r"\w+\s*[-+]\s*\d+")
@@ -189,7 +189,7 @@ def filter_to_read_one_column(code: str, previous: str, filtering: re.Pattern, r
     text = above + code
     for match in filtering.finditer(text):
         end = closing_bracket(text, match.end() - 1) + 1
-        if end >= len(above) and reads_one.match(text, end):
+        if end >= len(above) and reads_one.match(text, end) and ".asSequence()" not in text[: match.start()]:  # a Kotlin sequence is lazy
             return max(0, match.start() - len(above))
     return None
 

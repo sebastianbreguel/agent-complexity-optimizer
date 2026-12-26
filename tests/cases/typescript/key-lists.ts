@@ -38,3 +38,12 @@ const SIZES = new Map([["small", 1]]);
 export function isSize(size: string) {
   return [...SIZES.keys()].includes(size) || Array.from(SIZES.keys()).includes(size);
 }
+
+enum Theme {
+  Light = "light",
+  Dark = "dark",
+}
+
+export function isTheme(name: string) {
+  return Object.keys(Theme).includes(name);
+}
