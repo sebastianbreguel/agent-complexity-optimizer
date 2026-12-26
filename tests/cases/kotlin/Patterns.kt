@@ -22,6 +22,14 @@ class Patterns {
         return Pattern.compile("\\w+").matcher(text).matches() // expect: regex-compile-per-call
     }
 
+    fun withoutPrefix(names: List<String>): List<String> {
+        val short = mutableListOf<String>()
+        for (name in names) {
+            short.add(name.replaceFirst("app.", "")) // plain text, not a pattern
+        }
+        return short
+    }
+
     fun startsWith(word: String, text: String): Boolean {
         return Pattern.compile("^$word").matcher(text).find()
     }

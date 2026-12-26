@@ -95,7 +95,8 @@ KOTLIN_TEMPLATE_RE = re.compile(r"\$(?:\{|[A-Za-z_])")  # `Regex("$word+")`: ano
 # What surrounds a compiled pattern that somebody keeps: `return `, `this.date = `, `Date: `; not `val date = `.
 KEEPS_PATTERN_RE = re.compile(r'(?:return|fun\b.*=|[\w.$\[\]"]+\s*(?:(?:\?\?)?=|:(?!=)))?\s*')
 END_OF_VALUE_RE = re.compile(r'(?:\.unwrap\(\)|\.expect\(""\)|\?|!!)*[\s;,)}\]]*')
-RUNS_ONCE_RE = re.compile(r"\b[Ll]azy(?:Lock|Cell|_static)?\b|(?:\b[Oo]|O)nce(?:Lock|Cell|Func|Values?)?\b|once_cell|get_or_init|\bstatic\s+(?:ref\s+)?\w+\s*:")
+# `sync.OnceValue(`, `LazyLock::new(`, `call_once(`; not the end of `nonce`.
+RUNS_ONCE_RE = re.compile(r"\b[Ll]azy(?:Lock|Cell|_static)?\b|(?:\b[Oo]|\bcall_o|O)nce(?:Lock|Cell|Func|Values?)?\b|once_cell|get_or_init|\bstatic\s+(?:ref\s+)?\w+\s*:")
 
 # `n - 1`, `row + 1`: a subproblem one step away from this one.
 STEP_ARGUMENT_RE = re.compile(r"\w+\s*[-+]\s*\d+")

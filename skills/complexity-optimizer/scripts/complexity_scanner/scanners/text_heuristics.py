@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from functools import cache, partial
 from typing import NamedTuple
 
+from ..discovery import RUST_STRING_OR_COMMENT_RE
 from ..findings import MODULE_SCOPE, Finding
 from . import text_calls as calls
 from .line_expressions import (
@@ -59,10 +60,15 @@ BLOCK_LOOP_RE = re.compile(
     r"\s*(?:\([^)]*\)\s*)?(?:\{|do\b)"
 )
 # `if used < items.count {`, `let first = match rows.first() {`: the brace opens the statement's block, not a callback of `count`.
+# Not `val match = rows.first {`, a variable with that name.
 STATEMENT_RE = re.compile(r"(?:\}\s*)?(?:else\s+)?(?:if|for|while|switch|guard)\b|(?:.*\W)?match\s(?!\s*[=:])")
-# They stop at the element they look for; `kept.filter(...)` inside a `reduce` trims the result instead.
-FIND_METHODS = {"find", "findIndex", "findLast", "findLastIndex", "some", "any", "any?", "detect", "position", "first", "firstOrNull", "indexOfFirst"}
+# They stop at the first element that decides the answer; `kept.filter(...)` inside a `reduce` trims the result instead.
+EARLY_EXIT_METHODS = {
+    *("find", "findIndex", "findLast", "findLastIndex", "some", "every", "any", "any?", "all", "all?", "none"),
+    *("detect", "position", "first", "firstOrNull", "indexOfFirst"),
+}
 ACCUMULATOR_METHODS = {"reduce", "reduceRight", "fold", "inject"}
+STARTS_HASHED_RE = re.compile(r"\(\s*(?:\{\s*\}|(?:Set|Hash)\.new\b)")  # Ruby `rows.inject({}) do |acc, row|`
 # Kotlin `it` and Swift `$0` name the element of a block without explicit parameters.
 IMPLICIT_BLOCK_PARAMS = frozenset({"it", "$0"})
 CALLBACK_PARAMS_RE = re.compile(r"\s*(?:async\s+)?(?:\(([^)]*)\)|\|([^|]*)\||([A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*)\s*(?:=>|->))")
@@ -157,15 +163,16 @@ REGEX_COMPILE_RE = re.compile(
     r"\bnew\s+RegExp\s*\(|\bPattern\.compile\s*\(|\bregexp\.(?:Must)?Compile(?:POSIX)?\s*\(|\bRegex::new\s*\(|\bnew\s+Regex\s*\(|\bRegexp\.new\s*\("
     r"|(?<![\w.])regexp\.Match(?:String|Reader)?\([^,()]+,"  # Go; not a field that holds a compiled pattern: `route.regexp.MatchString(path)`
 )
-JVM_SUFFIXES = {".java", ".kt", ".kts", ".scala"}
-# String methods that compile their pattern on every call, and Kotlin's Regex constructors.
-JVM_REGEX_RE = re.compile(r"\.(?:matches|replaceAll|replaceFirst)\(\s*\"\"|\bRegex\(\s*\"\"|\"\"\.toRegex\(")
+# String methods that compile their pattern on every call. Kotlin's take plain text or a `Regex`.
+JAVA_STRING_REGEX_RE = re.compile(r"\.(?:matches|replaceAll|replaceFirst)\(\s*\"\"")
+KOTLIN_REGEX_RE = re.compile(r"\bRegex\(\s*\"\"|\"\"\.toRegex\(")
 PER_ITERATION_PATTERNS = [  # (rule, pattern, suffixes it applies to; None for all)
     ("list-shift-in-loop", LIST_SHIFT_RE, None),
     ("list-shift-in-loop", SWIFT_REMOVE_FIRST_RE, {".swift"}),
     ("deep-copy-in-loop", DEEP_COPY_RE, None),
     ("regex-compile-in-loop", REGEX_COMPILE_RE, None),
-    ("regex-compile-in-loop", JVM_REGEX_RE, JVM_SUFFIXES),
+    ("regex-compile-in-loop", JAVA_STRING_REGEX_RE, {".java", ".scala"}),
+    ("regex-compile-in-loop", KOTLIN_REGEX_RE, calls.KOTLIN_SUFFIXES),
 ]
 ROW_WRITE_RE = re.compile(r"(?<![\w.@:])([a-z_]\w*)\.(?:save|update|destroy|touch|update_columns?|increment)!?(?![\w?:=])")  # ActiveRecord
 
@@ -231,6 +238,7 @@ class TextLoop:
     body: tuple[int, int]  # columns of the part of the opening line that runs once per element
     method: str = ""  # of a callback loop: "map", "filter", ...
     accumulator: str = ""
+    starts_hashed: bool = False  # the accumulator is a hash or a set: finding a key in it takes the same at any size, walking it does not
     repeats_pass: bool = False  # `.map(...)` after `.filter(...)`: one more pass over a collection already reported
     fresh: set[str] = field(default_factory=set)  # names the body gives a new value: this iteration's data; not `data = {...data, x}`
     callback_below: bool = False  # `rows.reduce(`: the callback starts on the next line
@@ -287,6 +295,8 @@ class FunctionFrame:
 def strings_and_comments(suffix: str) -> re.Pattern:
     """Whatever starts first wins: a quote inside a comment opens no string, and a `//` inside a string no comment."""
     strings = [DOUBLE_QUOTED, SINGLE_QUOTED, RAW_BACKTICKS if suffix == ".go" else BACKTICKS]
+    if suffix == ".rs":
+        return RUST_STRING_OR_COMMENT_RE
     if suffix in calls.JS_SUFFIXES:
         strings.append(REGEX_LITERAL)
     comment = LINE_COMMENTS.get(suffix, r"//(?<!://).*|/\*.*?\*/")  # `https://` opens none
@@ -377,7 +387,8 @@ def keyword_loop(line: CodeLine, enclosing: list[TextLoop]) -> TextLoop | None:
 def callback_names(match: re.Match | None, method: str) -> list[str]:
     """Names a callback binds to its element. The last one is the whole collection: `(x, i, all) => all.indexOf(x) === i`."""
     params = next(filter(None, match.groups()), "") if match else ""
-    element_params = split_arguments(f"({params})", 0)[: 3 if method in ACCUMULATOR_METHODS else 2]
+    before_collection = 3 if method in ACCUMULATOR_METHODS else 2  # `(acc, x, i, all)`, `(x, i, all)`
+    element_params = split_arguments(f"({params})", 0)[:before_collection]
     return [name for param in element_params for name in IDENT_RE.findall(TYPE_ANNOTATION_RE.sub("", param))]
 
 
@@ -399,7 +410,7 @@ def callback_loops(line: CodeLine, enclosing: list[TextLoop], opened: list[TextL
         outer = loops_covering(enclosing, still_open, start)
         fixed = is_constant_name(collection_name(receiver)) or is_small_literal(receiver)
         body = callback_body(code, call)
-        own_data = follows_loops(receiver, outer) and not (method in FIND_METHODS and is_growing_result(receiver, outer))
+        own_data = follows_loops(receiver, outer) and not (method in EARLY_EXIT_METHODS and is_growing_result(receiver, outer))
         loop = TextLoop(
             line.number,
             line.indent,
@@ -410,6 +421,7 @@ def callback_loops(line: CodeLine, enclosing: list[TextLoop], opened: list[TextL
             outer=outer,
             body=body,
             method=method,
+            starts_hashed=STARTS_HASHED_RE.search(call.group()) is not None,
             repeats_pass=chain.looped and code.startswith("."),
             unclosed=open_brackets(code[call.end() - 1 :]) if body[1] == len(code) else 0,
             callback_below=call.end() == len(code),
@@ -590,7 +602,7 @@ def line_findings(
     if membership:
         loops = loops_at(membership.start())
         collection = searched_collection(code, membership)
-        own_data = follows_loops(collection, loops) and not is_growing_result(collection, loops)
+        own_data = follows_loops(collection, loops) and not is_growing_result(collection, [loop for loop in loops if not loop.starts_hashed])
         if loop_depth(loops) and is_linear(collection, declared) and not own_data:
             found.append(("membership-in-loop", loop_depth(loops)))
     sort = SORT_RE.search(code)
@@ -810,10 +822,11 @@ def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
             found += repeated_work(line, loops, line_loops, context)
         found += function_findings(line, loops, line_loops, functions, context, function)
         key_lookup = context.key_list.search(code) if context.key_list else None
-        # Kotlin's `.filter { }` over a `Flow` or a sequence stops at the first match, and only the lines above say which one it is.
-        line_above = "" if suffix in calls.KOTLIN_SUFFIXES else previous
+        full_scan = calls.filter_to_read_one_column(code, previous, *context.full_filter) if context.full_filter else None
+        if full_scan is not None and suffix in calls.KOTLIN_SUFFIXES and code.startswith(".") and open_brackets(code[:full_scan]) <= 0:
+            full_scan = None  # over a `Flow` or a sequence it stops at the first match, and only the lines above say which one it is
         whole_passes = [
-            ("full-scan-for-first", calls.filter_to_read_one_column(code, line_above, *context.full_filter) if context.full_filter else None),
+            ("full-scan-for-first", full_scan),
             ("full-sort-for-top-k", sort_for_top_k_column(code)),
             ("key-list-for-lookup", key_lookup.start() if key_lookup else None),
         ]

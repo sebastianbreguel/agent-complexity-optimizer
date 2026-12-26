@@ -182,3 +182,10 @@ export function shared(rows: Row[]) {
     rows[0].tags,
   );
 }
+
+export function firstOfEachDay(rows: Row[]) {
+  return rows.reduce<Row[]>((kept, row) => {
+    if (kept.every((other) => other.day !== row.day)) kept.push(row); // expect: nested-loop
+    return kept;
+  }, []);
+}

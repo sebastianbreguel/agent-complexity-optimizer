@@ -34,3 +34,18 @@ suspend fun ready(state: Flow<State>): State {
         .filter { it.ready }
         .first()
 }
+
+fun anyReady(rows: List<Row>): Row {
+    return rows.asSequence()
+        .filter { it.ready }.first()
+}
+
+fun firstOpen(users: List<User>): List<Order> {
+    return users
+        .map { user -> user.orders.filter { it.open }.first() } // expect: full-scan-for-first
+}
+
+fun firstTrimmed(state: Flow<Row>): Row {
+    return state.map { row -> row
+        .trimmed() }.filter { it.ready }.first()
+}

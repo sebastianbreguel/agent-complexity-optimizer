@@ -54,11 +54,18 @@ mod tests { // unit
     const YAML: &str = indoc! {"
         size: 1
 "};
+    const ROOT: &[u8] = br"C:\\";
 
     fn helper() {
         for user in users() {
             let id = Regex::new("id-[0-9]+").unwrap();
         }
+    }
+}
+
+fn last(users: &[User]) {
+    for user in users {
+        let id = Regex::new("id-[0-9]+").unwrap();
     }
 }
 """
@@ -143,8 +150,8 @@ class TestFileSelection:
         def functions(*flags: str) -> set[str]:
             return {f["function"] for f in scan_json(repo, *flags)["findings"] if f["path"] == "lib.rs"}
 
-        assert functions() == {"before", "between", "after"}
-        assert functions("--include-tests") == {"before", "between", "helper", "after"}
+        assert functions() == {"before", "between", "after", "last"}
+        assert functions("--include-tests") == {"before", "between", "helper", "after", "last"}
 
     def test_minified_files_are_skipped(self):
         report = scan_json(FIXTURES)
