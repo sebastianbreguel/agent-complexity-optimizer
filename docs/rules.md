@@ -30,7 +30,7 @@ Every rule the linter reports, most expensive pattern first. The same text is av
 | [`render-identity-churn`](#render-identity-churn) | medium | React |
 | [`repeated-scan`](#repeated-scan) | medium | TypeScript, Kotlin, Ruby |
 | [`scalar-sync-in-loop`](#scalar-sync-in-loop) | medium | Python |
-| [`full-sort-for-top-k`](#full-sort-for-top-k) | medium | Python, TypeScript |
+| [`full-sort-for-top-k`](#full-sort-for-top-k) | medium | Python, TypeScript, Ruby |
 | [`regex-compile-in-loop`](#regex-compile-in-loop) | medium | TypeScript, Go, Java, Rust |
 | [`render-derived-work`](#render-derived-work) | medium | React |
 | [`stack-to-reduce`](#stack-to-reduce) | medium | Python |
@@ -363,7 +363,7 @@ while queue:
 
 **Check first.** A deque has O(n) access in the middle and no slicing; check the other uses of the list.
 
-**Merged fixes.** [lmcinnes/umap#1264](https://github.com/lmcinnes/umap/pull/1264), [bendlang/bend#1859](https://github.com/bendlang/bend/pull/1859)
+**Merged fixes.** [lmcinnes/umap#1264](https://github.com/lmcinnes/umap/pull/1264), [bendlang/bend#1859](https://github.com/bendlang/bend/pull/1859), [pydantic/httpx2#1127](https://github.com/pydantic/httpx2/pull/1127)
 
 ## nested-loop
 
@@ -687,7 +687,7 @@ np.maximum(reach, core_b, out=reach)
 
 ## full-scan-for-first
 
-Every match is collected only to read the first one or to know whether there is any.
+Every element is collected only to read the first or last one, or to know whether there is any.
 
 Before:
 
@@ -701,9 +701,11 @@ After:
 owner = next(user for user in users if user.is_owner)
 ```
 
-**Fix.** Stop at the first match: next(...) or any(...) over a generator, find / some, First / Any.
+**Fix.** Stop at the first match: next(...) or any(...) over a generator, next(reversed(d)) for the last key, find / findLast / some, First / Any.
 
 **Check first.** With no match the list raised IndexError and next raises StopIteration: pass a default. Nothing is saved when the match comes last.
+
+**Merged fixes.** [pulseq/pypulseq#443](https://github.com/pulseq/pypulseq/pull/443)
 
 ## jit-without-cache
 

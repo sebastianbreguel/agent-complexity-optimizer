@@ -167,9 +167,10 @@ def subproblem(call: ast.Call) -> tuple[str, ...]:
 # -- work that is thrown away ---------------------------------------------------
 
 
-def copies_to_read_first(node: ast.Subscript) -> bool:
-    """`list(cache)[0]`, where `next(iter(cache))` reads one element."""
-    return isinstance(node.value, ast.Call) and ast.unparse(node.value.func) == "list" and ast.unparse(node.slice) == "0"
+def copied_to_read_one_end(node: ast.Subscript) -> ast.AST | None:
+    """`cache` in `list(cache)[0]` or `list(cache)[-1]`, where `next(iter(cache))` or `next(reversed(cache))` reads one element."""
+    copies = isinstance(node.value, ast.Call) and ast.unparse(node.value.func) == "list" and len(node.value.args) == 1
+    return node.value.args[0] if copies and ast.unparse(node.slice) in {"0", "-1"} else None
 
 
 def builds_all_to_read_one(node: ast.Subscript | ast.Compare | ast.Call) -> bool:

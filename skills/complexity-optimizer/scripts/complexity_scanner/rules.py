@@ -178,7 +178,7 @@ RULES = {
         bad="while queue:\n    node = queue.pop(0)",
         good="queue = deque(queue)\nwhile queue:\n    node = queue.popleft()",
         trap="A deque has O(n) access in the middle and no slicing; check the other uses of the list.",
-        merged_fixes=("lmcinnes/umap#1264", "bendlang/bend#1859"),
+        merged_fixes=("lmcinnes/umap#1264", "bendlang/bend#1859", "pydantic/httpx2#1127"),
     ),
     "dataframe-row-loop": Rule(
         "medium",
@@ -320,11 +320,12 @@ RULES = {
     "full-scan-for-first": Rule(
         "medium",
         1,
-        "Every match is collected only to read the first one or to know whether there is any.",
-        "Stop at the first match: next(...) or any(...) over a generator, find / some, First / Any.",
+        "Every element is collected only to read the first or last one, or to know whether there is any.",
+        "Stop at the first match: next(...) or any(...) over a generator, next(reversed(d)) for the last key, find / findLast / some, First / Any.",
         bad="owner = [user for user in users if user.is_owner][0]",
         good="owner = next(user for user in users if user.is_owner)",
         trap="With no match the list raised IndexError and next raises StopIteration: pass a default. Nothing is saved when the match comes last.",
+        merged_fixes=("pulseq/pypulseq#443",),
     ),
     "parse-error": Rule(
         "info",

@@ -186,6 +186,7 @@ class ScopeFacts:
     small_literals: set[str]  # `sides = ("base", "branch")`: walking it doesn't grow with input
     lists: set[str]  # only ever assigned a list: `visited = [start]`
     hashed: set[str]  # used as a set or dict: `plan.add(node)`, `labels.items()`
+    views: set[str]  # `rest = memoryview(data)`: slicing it copies nothing
     immutable: dict[str, str]  # rule for growing it with `+=`: `body = b""` copies on every append, and so does a tuple
     index_names: set[str]  # used inside `[...]` or passed to a mask function: `points[members]`
     top_k_sorts: set[ast.AST]  # full sorts whose result is only read as `order[:k]`
@@ -480,6 +481,7 @@ def scope_facts(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, encl
         },
         lists={name for name, found in plain.items() if all(is_list_value(v) for v in found)},
         hashed=hashed,
+        views={name for name, found in values.items() if any(isinstance(v, ast.Call) and call_name(v.func) == "memoryview" for v in found)},
         arrays={name for name, found in values.items() if any(map(arrays.is_array_module_call, found))} | array_parameters(scope),
         immutable={name: rule for name, found in values.items() if (rule := immutable_growth_rule(found[0], is_local=True))},
         index_names=index_names,
@@ -795,7 +797,9 @@ class PythonVisitor(ast.NodeVisitor):
                 self.add(node, "quadratic-accumulation")
             elif self.rebuilds_set(target, node.value):
                 self.add(node, "invariant-work-in-loop", self.depth + 1)
-            elif drops_first_elements(target, node.value) and not restarted:
+            elif root_name(target) in self.facts.views:
+                pass
+            elif not restarted and any(drops_first_elements(*pair, innermost.kind == "while") for pair in assigned_pairs(target, node.value)):
                 self.add(node, "list-shift-in-loop")
         if self.loops and self.is_derived(node.value):
             # `row = matrix[i]`, `batch = items[i:i + size]`: walking it later is part of this iteration.
@@ -884,7 +888,9 @@ class PythonVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Subscript(self, node: ast.Subscript) -> None:
-        if calls.builds_all_to_read_one(node) or (self.depth and calls.copies_to_read_first(node)):
+        copied = calls.copied_to_read_one_end(node)
+        # `self.blocks` keeps growing between calls, so a method that copies it is a loop too.
+        if calls.builds_all_to_read_one(node) or (copied is not None and (self.depth or root_name(copied) == "self")):
             self.add(node, "full-scan-for-first")
         if self.depth and isinstance(node.value, ast.Attribute) and node.value.attr in ROW_ACCESSORS and self.picks_one_row(node):
             self.add(node, "dataframe-row-loop")
@@ -1055,18 +1061,25 @@ def appends_row(target: ast.AST) -> bool:
     )
 
 
-def drops_first_elements(target: ast.AST, value: ast.AST) -> bool:
-    """`xs = xs[1:]` copies everything that is left; `ids = ids[5000:]` drops a batch."""
-    return (
-        isinstance(value, ast.Subscript)
-        and isinstance(value.slice, ast.Slice)
-        and isinstance(value.slice.lower, ast.Constant)
-        and isinstance(value.slice.lower.value, int)  # `df["2024-01-01":]` slices by label
-        and value.slice.lower.value <= FRONT_DROP_LIMIT
-        and value.slice.upper is None
-        and value.slice.step is None
-        and ast.unparse(target) == ast.unparse(value.value)
-    )
+def assigned_pairs(target: ast.AST, value: ast.AST) -> list[tuple[ast.AST, ast.AST]]:
+    """`chunk, data = data[:n], data[n:]` gives each name its own value."""
+    if isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple) and len(target.elts) == len(value.elts):
+        return list(zip(target.elts, value.elts))
+    return [(target, value)]
+
+
+def drops_first_elements(target: ast.AST, value: ast.AST, until_empty: bool) -> bool:
+    """`xs = xs[1:]` copies everything that is left; `ids = ids[5000:]` drops a batch.
+
+    `until_empty`: in a `while`, where `data = data[size:]` takes one piece after another."""
+    if not (isinstance(value, ast.Subscript) and isinstance(value.slice, ast.Slice) and ast.unparse(target) == ast.unparse(value.value)):
+        return False
+    start = value.slice.lower
+    if start is None or value.slice.upper is not None or value.slice.step is not None:
+        return False
+    if isinstance(start, ast.Constant):
+        return isinstance(start.value, int) and start.value <= FRONT_DROP_LIMIT  # `df["2024-01-01":]` slices by label
+    return until_empty
 
 
 def joins_by_adding(node: ast.Call, name: str) -> bool:

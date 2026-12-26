@@ -56,14 +56,15 @@ INVARIANT_AGGREGATES = [
 ]
 
 # `users.filter(isOwner)[0]`: the call that keeps every match up to its bracket, then what reads one or asks whether there is any.
+# `path.split("/").filter(Boolean)[0]` walks the few parts of one text.
 IS_ANY = r"(?:>\s*0|===?\s*0|!==?\s*0|>=\s*1)\b"
 FULL_FILTERS = [
-    (JS_SUFFIXES, r"\.filter\(", rf"\[0\]|\.at\(0\)|\.length\s*{IS_ANY}"),
-    ({".rb"}, r"\.(?:select|filter)\s*\{", r"\.(?:first|any\?|empty\?)(?![\w(]|\s\w)"),
+    (JS_SUFFIXES, r"\.filter\((?!Boolean\))", rf"\[0\]|\.at\((?:0|-1)\)|\.pop\(\)|\.length\s*{IS_ANY}"),
+    ({".rb"}, r"\.(?:select|filter)\s*\{", r"\.(?:first|last|any\?|empty\?)(?![\w(]|\s\w)"),
     (
         {*KOTLIN_SUFFIXES, ".scala", ".swift"},
         r"\.filter\s*[({]",
-        r"\.(?:first|firstOrNull|head|headOption|isEmpty|isNotEmpty|nonEmpty|any)\b(?!\s*\{)",
+        r"\.(?:first|firstOrNull|last|lastOrNull|lastOption|head|headOption|isEmpty|isNotEmpty|nonEmpty|any)\b(?!\s*\{)",
     ),
     ({".cs"}, r"\.(?:Where\(|Count\((?=\s*\w+\s*=>))", rf"(?:\.Count\(\))?\s*{IS_ANY}"),
 ]
@@ -153,10 +154,15 @@ def changed_names(text: str) -> set[str]:
     return {written or argument for written, argument in CHANGED_NAME_RE.findall(text)}
 
 
-def filter_for_first_column(code: str, filtering: re.Pattern, reads_first: re.Pattern) -> int | None:
-    """Where `users.filter(...)[0]` starts filtering."""
-    columns = (match.start() for match in filtering.finditer(code) if reads_first.match(code, closing_bracket(code, match.end() - 1) + 1))
-    return next(columns, None)
+def filter_for_first_column(code: str, previous: str, filtering: re.Pattern, reads_first: re.Pattern) -> int | None:
+    """Where `users.filter(...)[0]` starts filtering; 0 when it filters on the line above, `previous`, and `code` goes on with `.at(-1)`."""
+    above = previous if code.startswith(".") else ""
+    text = above + code
+    for match in filtering.finditer(text):
+        end = closing_bracket(text, match.end() - 1) + 1
+        if end >= len(above) and reads_first.match(text, end):
+            return max(0, match.start() - len(above))
+    return None
 
 
 def full_filter(suffix: str) -> tuple[re.Pattern, re.Pattern] | None:

@@ -1,0 +1,130 @@
+// Callbacks whose types or parameters keep them off the line of the call.
+export const byId = (users: User[]) =>
+  users.reduce<Record<string, User>>((acc, user) => ({ ...acc, [user.id]: user }), {}); // expect: quadratic-accumulation
+
+export function labels(users: User[]) {
+  return users.reduce<Record<string, string[]>>((acc, user) => {
+    return {
+      ...acc, // expect: quadratic-accumulation
+      [user.id]: user.labels,
+    };
+  }, {});
+}
+
+export function allTags(posts: Post[]) {
+  return posts.reduce(
+    (tags, post) => [...tags, ...post.tags], // expect: quadratic-accumulation
+    [] as string[],
+  );
+}
+
+export function permissions(forms: Form[]) {
+  return forms.reduce<Permission[]>(
+    (
+      collected,
+      { id, permissions },
+    ) => {
+      if (!id) return collected;
+      return [...collected, ...permissions]; // expect: quadratic-accumulation
+    },
+    [],
+  );
+}
+
+export function ranges(rows: Row[]) {
+  return rows.reduce<number[]>(
+    (acc, row) => {
+      for (const cell of row.cells) acc.push(cell.end); // the cells of this row
+      return acc;
+    },
+    [],
+  );
+}
+
+export function merged(rows: Row[], defaults: Row) {
+  return rows.map<Row>(
+    (row) => ({ ...defaults, ...row }),
+  );
+}
+
+export function pairs(users: User[], roles: Role[]) {
+  return users.flatMap<string>(
+    (user) => roles.map((role) => `${user.id}:${role.id}`), // expect: nested-loop
+  );
+}
+
+export function handled(rows: Row[], total: number) {
+  return rows.reduce(
+    addRow,
+    total,
+  );
+}
+
+export async function loadAll(chunks: string[][], ids: string[], db: Db) {
+  await Promise.all(
+    chunks.map(
+      (chunk) => db.query(chunk),
+    ),
+  );
+  return Promise.all(
+    ids.map(
+      (id) => db.query(id), // expect: io-or-query-in-loop
+    ),
+  );
+}
+
+export function settings(inputs: Input[]) {
+  let data: Record<string, string> = {};
+  for (const input of inputs) {
+    data = { // expect: quadratic-accumulation
+      ...data,
+      [input.name]: input.value,
+    };
+  }
+  return data;
+}
+
+export function selected(options: Option[]) {
+  let values: string[] = [];
+  for (const option of options) {
+    values = [ // expect: quadratic-accumulation
+      ...values,
+      option.value,
+    ];
+  }
+  return values;
+}
+
+export function moved(rows: Row[], current: Row) {
+  let last = current;
+  for (const row of rows) {
+    last = {
+      ...row,
+      parent: current.id,
+    };
+  }
+  return last;
+}
+
+export function renamed(state: State, name: string) {
+  state = {
+    ...state,
+    name,
+  };
+  return state;
+}
+
+export function withDefaults(rows: Row[], strict: boolean) {
+  for (let row of rows) {
+    row = { ...row, strict }; // copies one row
+    let options = { id: row.id };
+    if (strict) options = { ...options, retries: 0 };
+    if (row.parent) {
+      options = {
+        ...options,
+        parent: row.parent,
+      };
+    }
+    save(row, options);
+  }
+}
