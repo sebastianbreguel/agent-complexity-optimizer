@@ -44,6 +44,17 @@ fn after(users: &[User]) {
 // These read the fixtures.
 #[allow(dead_code)]
 mod tests { // unit
+    const JSON: &str = r#"{
+}
+"#;
+    const CODE: &str = "fn main() {
+    print(\\"}\\");
+}
+";
+    const YAML: &str = indoc! {"
+        size: 1
+"};
+
     fn helper() {
         for user in users() {
             let id = Regex::new("id-[0-9]+").unwrap();
