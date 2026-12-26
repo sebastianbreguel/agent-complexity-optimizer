@@ -21,7 +21,18 @@ fn before(users: &[User]) {
 }
 
 #[cfg(test)]
-use crate::fixtures::users;
+use crate::fixtures::{
+    users,
+};
+
+fn between(users: &[User]) {
+    for user in users {
+        let id = Regex::new("id-[0-9]+").unwrap();
+    }
+}
+
+#[cfg(test)]
+use crate::fixtures::roles;
 
 fn after(users: &[User]) {
     for user in users {
@@ -30,8 +41,9 @@ fn after(users: &[User]) {
 }
 
 #[cfg(test)]
+// These read the fixtures.
 #[allow(dead_code)]
-mod tests {
+mod tests { // unit
     fn helper() {
         for user in users() {
             let id = Regex::new("id-[0-9]+").unwrap();
@@ -112,6 +124,7 @@ class TestFileSelection:
         assert is_test_path("app/src/androidTest/java/Login.kt")
         assert not is_test_path("plugins/Console/Commands/GenerateTest.php")  # a command that writes tests
         assert not is_test_path("src/latest/client.ts")
+        assert not is_test_path("src/abTest/assign.ts")
 
     def test_rust_tests_inside_a_source_file(self, repo: Path):
         (repo / "lib.rs").write_text(RUST_WITH_INLINE_TESTS)
@@ -119,8 +132,8 @@ class TestFileSelection:
         def functions(*flags: str) -> set[str]:
             return {f["function"] for f in scan_json(repo, *flags)["findings"] if f["path"] == "lib.rs"}
 
-        assert functions() == {"before", "after"}
-        assert functions("--include-tests") == {"before", "helper", "after"}
+        assert functions() == {"before", "between", "after"}
+        assert functions("--include-tests") == {"before", "between", "helper", "after"}
 
     def test_minified_files_are_skipped(self):
         report = scan_json(FIXTURES)

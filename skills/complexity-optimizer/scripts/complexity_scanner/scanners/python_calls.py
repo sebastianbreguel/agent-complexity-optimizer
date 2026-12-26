@@ -167,10 +167,13 @@ def subproblem(call: ast.Call) -> tuple[str, ...]:
 # -- work that is thrown away ---------------------------------------------------
 
 
+ONE_END = {"0", "-1"}
+
+
 def copied_to_read_one_end(node: ast.Subscript) -> ast.AST | None:
     """`cache` in `list(cache)[0]` or `list(cache)[-1]`, where `next(iter(cache))` or `next(reversed(cache))` reads one element."""
     copies = isinstance(node.value, ast.Call) and ast.unparse(node.value.func) == "list" and len(node.value.args) == 1
-    return node.value.args[0] if copies and ast.unparse(node.slice) in {"0", "-1"} else None
+    return node.value.args[0] if copies and ast.unparse(node.slice) in ONE_END else None
 
 
 def lists_keys_to_find_one(container: ast.AST) -> bool:
@@ -185,7 +188,7 @@ def lists_keys_to_find_one(container: ast.AST) -> bool:
 def builds_all_to_read_one(node: ast.Subscript | ast.Compare | ast.Call) -> bool:
     """`[x for x in xs if p(x)][0]`, `len([...]) > 0`, `any([...])`: a generator stops at the first match."""
     if isinstance(node, ast.Subscript):
-        return ast.unparse(node.slice) == "0" and isinstance(node.value, ast.ListComp)
+        return ast.unparse(node.slice) in ONE_END and isinstance(node.value, ast.ListComp)
     if isinstance(node, ast.Compare):
         asks_for_any = f"{type(node.ops[0]).__name__} {ast.unparse(node.comparators[0])}" in {"Gt 0", "Eq 0", "NotEq 0", "GtE 1"}
         return asks_for_any and isinstance(node.left, ast.Call) and call_name(node.left.func) == "len" and has_list_comprehension(node.left)

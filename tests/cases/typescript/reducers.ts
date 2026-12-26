@@ -128,3 +128,22 @@ export function withDefaults(rows: Row[], strict: boolean) {
     save(row, options);
   }
 }
+
+export function reassigned(rows: Row[]) {
+  const ids = rows.reduce((acc, row) => {
+    acc = [...acc, row.id]; // expect: quadratic-accumulation
+    return acc;
+  }, []);
+  const byId = rows.reduce((acc, row) => {
+    acc = {
+      ...acc, // expect: quadratic-accumulation
+      [row.id]: row,
+    };
+    return acc;
+  }, {});
+  const cells = rows.reduce((acc, row) => {
+    acc = acc.concat(row.cells); // expect: quadratic-accumulation
+    return acc;
+  }, []);
+  return { ids, byId, cells };
+}

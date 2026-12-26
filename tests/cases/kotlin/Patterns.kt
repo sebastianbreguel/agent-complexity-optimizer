@@ -13,6 +13,11 @@ class Patterns {
         return id.matches(text)
     }
 
+    fun words(text: String): List<String> {
+        val lazyPattern = Regex("a+?") // expect: regex-compile-per-call
+        return lazyPattern.findAll(text).map { it.value }.toList()
+    }
+
     fun hasToken(token: String, text: String): Boolean {
         return Regex("\\b$token\\b").containsMatchIn(text)
     }

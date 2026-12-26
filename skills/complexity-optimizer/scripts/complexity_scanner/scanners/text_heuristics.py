@@ -58,11 +58,11 @@ BLOCK_LOOP_RE = re.compile(
     r"\.(each\w*|map|flat_map|flatMap|collect|select|filter|reject|detect|find|forEach|times|any\??|all\??|none|count|first|firstOrNull|indexOfFirst|sum|group_by|sort_by|reduce|fold|inject)"
     r"\s*(?:\([^)]*\)\s*)?(?:\{|do\b)"
 )
-# `if used < items.count {`: the brace opens the statement's block, not a callback of `count`.
-STATEMENT_RE = re.compile(r"(?:\}\s*)?(?:else\s+)?(?:if|for|while|switch|guard)\b")
+# `if used < items.count {`, `let first = match rows.first() {`: the brace opens the statement's block, not a callback of `count`.
+STATEMENT_RE = re.compile(r"(?:\}\s*)?(?:else\s+)?(?:if|for|while|switch|guard)\b|(?:.*\W)?match\s")
 ACCUMULATOR_METHODS = {"reduce", "reduceRight", "fold", "inject"}
 # Kotlin `it` and Swift `$0` name the element of a block without explicit parameters.
-IMPLICIT_BLOCK_PARAMS = {"it", "$0"}
+IMPLICIT_BLOCK_PARAMS = frozenset({"it", "$0"})
 CALLBACK_PARAMS_RE = re.compile(r"\s*(?:async\s+)?(?:\(([^)]*)\)|\|([^|]*)\||([A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*)\s*(?:=>|->))")
 # `for (let side = 0; side < 2; side++)`, Lua `for side = 1, 2 do`: a fixed number of rounds.
 FIXED_ROUNDS_RE = re.compile(r"\bfor\b[^;]*;\s*\w+\s*<=?\s*(\d+)\s*;|\bfor\s+\w+\s*=\s*\d+\s*,\s*(\d+)\s+do\b")
@@ -151,7 +151,7 @@ LIST_SHIFT_RE = re.compile(
 SWIFT_REMOVE_FIRST_RE = re.compile(r"\.removeFirst\(\s*\)")  # O(1) on a Java or Kotlin deque
 DEEP_COPY_RE = re.compile(r"\bJSON\.parse\(\s*JSON\.stringify\(|\bstructuredClone\s*\(|\bcloneDeep\s*\(|\bdeepcopy\s*\(")
 REGEX_COMPILE_RE = re.compile(
-    r"\bnew\s+RegExp\s*\(|\bPattern\.compile\s*\(|\bregexp\.(?:Must)?Compile\s*\(|\bRegex::new\s*\(|\bnew\s+Regex\s*\(|\bRegexp\.new\s*\("
+    r"\bnew\s+RegExp\s*\(|\bPattern\.compile\s*\(|\bregexp\.(?:Must)?Compile(?:POSIX)?\s*\(|\bRegex::new\s*\(|\bnew\s+Regex\s*\(|\bRegexp\.new\s*\("
     r"|(?<![\w.])regexp\.Match(?:String|Reader)?\([^,()]+,"  # Go; not a field that holds a compiled pattern: `route.regexp.MatchString(path)`
 )
 JVM_SUFFIXES = {".java", ".kt", ".kts", ".scala"}
@@ -229,14 +229,14 @@ class TextLoop:
     method: str = ""  # of a callback loop: "map", "filter", ...
     accumulator: str = ""
     repeats_pass: bool = False  # `.map(...)` after `.filter(...)`: one more pass over a collection already reported
-    fresh: set[str] = field(default_factory=set)  # names assigned in the body: this iteration's data
+    fresh: set[str] = field(default_factory=set)  # names the body gives a new value: this iteration's data; not `data = {...data, x}`
     callback_below: bool = False  # `rows.reduce(`: the callback starts on the next line
     reads_params: bool = False  # its parameters go on in the next lines
     changed: set[str] | None = None  # read once: a loop of n lines may ask n times
     unclosed: int = 0  # brackets of a callback still open at the end of the line
 
-    def continues_at(self, code: str) -> bool:
-        """Whether a line that starts with closing brackets, `}) => {` or `}).filter(`, still belongs to this callback."""
+    def consume_closers(self, code: str) -> bool:
+        """Count the brackets of a line that starts with closing ones, `}) => {` or `}).filter(`; False when they end this callback."""
         closers = len(code) - len(code.lstrip(")]}"))
         if closers >= self.unclosed:
             return False
@@ -250,9 +250,9 @@ class TextLoop:
         """Bind the names that a callback written over several lines gives its parameters."""
         if self.callback_below:
             self.callback_below = False
-            params = CALLBACK_PARAMS_RE.match(code)
-            self.reads_params = not params and OPEN_PARAMS_RE.match(code) is not None
-            self.bind(callback_names(params, self.method))
+            match = CALLBACK_PARAMS_RE.match(code)
+            self.reads_params = not match and OPEN_PARAMS_RE.match(code) is not None
+            self.bind(callback_names(match, self.method))
         elif self.reads_params:
             params, arrow, _ = code.partition("=>")
             self.bind(IDENT_RE.findall(params))
@@ -395,25 +395,24 @@ def callback_loops(line: CodeLine, enclosing: list[TextLoop], opened: list[TextL
         outer = loops_covering(enclosing, still_open, start)
         fixed = is_constant_name(collection_name(receiver)) or is_small_literal(receiver)
         body = callback_body(code, call)
-        loops.append(
-            TextLoop(
-                line.number,
-                line.indent,
-                "",
-                set(names) or (IMPLICIT_BLOCK_PARAMS if call.re is BLOCK_LOOP_RE else set()),
-                counts=not (fixed or follows_loops(receiver, outer)),
-                per_item=not (fixed or any(map(is_batch_name, names))),
-                outer=outer,
-                body=body,
-                method=method,
-                accumulator=names[0] if names and method in ACCUMULATOR_METHODS else "",
-                repeats_pass=chain.looped and code.startswith("."),
-                unclosed=open_brackets(code[call.end() - 1 :]) if body[1] == len(code) else 0,
-                callback_below=call.end() == len(code),
-                reads_params=OPEN_PARAMS_RE.match(code, call.end()) is not None,
-            )
+        loop = TextLoop(
+            line.number,
+            line.indent,
+            "",
+            set(IMPLICIT_BLOCK_PARAMS) if call.re is BLOCK_LOOP_RE and not names else set(),
+            counts=not (fixed or follows_loops(receiver, outer)),
+            per_item=not fixed,
+            outer=outer,
+            body=body,
+            method=method,
+            repeats_pass=chain.looped and code.startswith("."),
+            unclosed=open_brackets(code[call.end() - 1 :]) if body[1] == len(code) else 0,
+            callback_below=call.end() == len(code),
+            reads_params=OPEN_PARAMS_RE.match(code, call.end()) is not None,
         )
-        still_open = [*still_open, loops[-1]]
+        loop.bind(names)
+        loops.append(loop)
+        still_open = [*still_open, loop]
     return loops
 
 
@@ -506,8 +505,8 @@ def is_sequential_await(code: str, enclosing: list[TextLoop], function: str) -> 
 def collection_rebuild(line: CodeLine, context: "FileContext") -> re.Match | None:
     """`data = { ...data, x }`, reported where it starts when `...data` is on the next line."""
     code = line.code
-    goes_on = code.endswith(("[", "{")) and line.number < len(context.lines)
-    match = SELF_REBUILD_RE.search(code + context.lines[line.number] if goes_on else code)
+    line_below = "".join(context.lines[line.number : line.number + 1]) if code.endswith(("[", "{")) else ""
+    match = SELF_REBUILD_RE.search(code + line_below)
     if match is None and context.suffix == ".rb":
         match = RUBY_ARRAY_GROWTH_RE.search(code)
     return match if match and match.start() < len(code) else None
@@ -520,7 +519,8 @@ def quadratic_accumulation_column(
     rebuild = collection_rebuild(line, context)
     if rebuild:
         name = next(filter(None, rebuild.groups()))
-        return None if starts_over(name, rebuild.start(), enclosing, line_loops) else rebuild.start()
+        if not starts_over(name, rebuild.start(), enclosing, line_loops):
+            return rebuild.start()
     for loop in enclosing + line_loops:
         if loop.accumulator:
             acc = re.escape(loop.accumulator)
@@ -651,9 +651,9 @@ def constructor_arguments(line: CodeLine, constructor: re.Match, lines: list[str
 
 
 def function_findings(
-    line: CodeLine, loops: list[TextLoop], line_loops: list[TextLoop], frames: list[FunctionFrame], context: FileContext
+    line: CodeLine, loops: list[TextLoop], line_loops: list[TextLoop], frames: list[FunctionFrame], context: FileContext, function: str
 ) -> list[tuple[str, int]]:
-    """(kind, loop depth) of patterns that depend on the function around the line."""
+    """(kind, loop depth) of patterns that depend on the function around the line; `function` is the closest one with a name."""
     if not frames:
         return []
     found = []
@@ -669,11 +669,12 @@ def function_findings(
             innermost.remembers = calls.remembers_results(calls.block_text(context.lines, innermost.first_line, innermost.indent))
         if not innermost.remembers:
             found.append(("exponential-recursion", 1))
-    column = calls.fixed_regex_column(code, context.raw_lines[line.number - 1], context.suffix, context.fixed_regex) if context.fixed_regex else None
-    if column is not None and not loop_depth(loops_covering(loops, line_loops, column)):
-        function = next((frame.name for frame in reversed(frames) if frame.name), "")
-        anonymous = [context.lines[frame.first_line - 1] for frame in frames if not frame.name]
-        if function and not calls.runs_once(function, [code, *anonymous]):
+    if context.fixed_regex is None or function == MODULE_SCOPE:
+        return found
+    regex_column = calls.fixed_regex_column(code, context.fixed_regex, raw_line=context.raw_lines[line.number - 1], suffix=context.suffix)
+    if regex_column is not None and not loop_depth(loops_covering(loops, line_loops, regex_column)):
+        anonymous_headers = [context.lines[frame.first_line - 1] for frame in frames if not frame.name]
+        if not calls.runs_once(function, [code, *anonymous_headers]):
             found.append(("regex-compile-per-call", 1))
     return found
 
@@ -769,7 +770,7 @@ def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
         number, indent, code = line
         continues_chain = code.startswith(".")
         if code.startswith(CONTINUATION_PREFIXES):
-            loops = [loop for loop in loops if loop.indent < indent or (loop.indent == indent and (loop.keyword or loop.continues_at(code)))]
+            loops = [loop for loop in loops if loop.indent < indent or (loop.indent == indent and (loop.keyword or loop.consume_closers(code)))]
         else:
             loops = [loop for loop in loops if loop.indent < indent]  # complexity: ignore (bounded by nesting depth)
             functions = [frame for frame in functions if frame.indent < indent]  # complexity: ignore (bounded by nesting depth)
@@ -796,10 +797,10 @@ def scan_text(path: str, suffix: str, lines: list[str]) -> list[Finding]:
         if loops or line_loops:
             found += line_findings(line, loops, line_loops, context, declared, function)
             found += repeated_work(line, loops, line_loops, context)
-        found += function_findings(line, loops, line_loops, functions, context)
+        found += function_findings(line, loops, line_loops, functions, context, function)
         key_list = context.key_list.search(code) if context.key_list else None
         whole_passes = [
-            ("full-scan-for-first", calls.filter_for_first_column(code, previous, *context.full_filter) if context.full_filter else None),
+            ("full-scan-for-first", calls.filter_to_read_one_column(code, previous, *context.full_filter) if context.full_filter else None),
             ("full-sort-for-top-k", sort_for_top_k_column(code)),
             ("key-list-for-lookup", key_list.start() if key_list else None),
         ]

@@ -37,3 +37,37 @@ def write_all(file, chunk):
     view = memoryview(chunk)  # slicing a view copies nothing
     while view:
         view = view[file.write(view) :]
+
+
+def last_owner(users):
+    return [user for user in users if user.is_owner][-1]  # expect: full-scan-for-first
+
+
+def keep_last(stream, limit):
+    recent = []
+    while stream.is_open():
+        recent.append(stream.read())
+        recent = recent[-limit:]
+        recent = recent[-100:]
+    return recent
+
+
+def write_in_pieces(file, data, size):
+    view = memoryview(data)
+    while view:
+        chunk, view = view[:size], view[size:]
+        file.write(chunk)
+
+
+def headers(rows):
+    for row in rows:
+        cells = row.cells
+        head, cells = cells[0], cells[1:]
+        yield head, cells
+
+
+def batches(ids, size):
+    while ids:
+        ids = ids[skipped(ids) :]  # expect: list-shift-in-loop
+        batch, ids = ids[:size], ids[size:]  # expect: list-shift-in-loop
+        yield batch

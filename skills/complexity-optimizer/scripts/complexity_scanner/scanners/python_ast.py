@@ -792,21 +792,23 @@ class PythonVisitor(ast.NodeVisitor):
             target = node.targets[0]
             innermost = self.loops[-1]
             # `cells = row.cells` above, or the loop's own `row.cells`: what it holds belongs to this iteration.
-            restarted = root_name(target) in innermost.fresh | innermost.targets
-            if (rebuilds_itself(target, node.value) and not restarted) or appends_row(target):
+            this_iteration = innermost.fresh | innermost.targets
+            if (rebuilds_itself(target, node.value) and root_name(target) not in this_iteration) or appends_row(target):
                 self.add(node, "quadratic-accumulation")
             elif self.rebuilds_set(target, node.value):
                 self.add(node, "invariant-work-in-loop", self.depth + 1)
-            elif root_name(target) in self.facts.views:
-                pass
-            elif not restarted and any(drops_first_elements(*pair, innermost.kind == "while") for pair in assigned_pairs(target, node.value)):
+            elif any(
+                drops_first_elements(name, value, in_while=innermost.kind == "while") and root_name(name) not in this_iteration | self.facts.views
+                for name, value in assigned_pairs(target, node.value)
+            ):
                 self.add(node, "list-shift-in-loop")
         if self.loops and self.is_derived(node.value):
             # `row = matrix[i]`, `batch = items[i:i + size]`: walking it later is part of this iteration.
             self.loops[-1].targets |= names
         if self.loops:
             frame = self.loops[-1]
-            (frame.restarted if isinstance(node.value, ast.Constant) else frame.fresh).update(names)
+            if not any(is_slice_of(name, node.value) for name in names):  # `ids = ids[n:]` goes on with the old value
+                (frame.restarted if isinstance(node.value, ast.Constant) else frame.fresh).update(names)
             self.names_by_value[node.value] = names
         if self.depth and names & self.facts.index_names and arrays.compares_array_with_key(node.value, self.changing_names(names_in(node.value))):
             self.add(node, "mask-scan-in-loop")
@@ -1071,18 +1073,22 @@ def assigned_pairs(target: ast.AST, value: ast.AST) -> list[tuple[ast.AST, ast.A
     return [(target, value)]
 
 
-def drops_first_elements(target: ast.AST, value: ast.AST, until_empty: bool) -> bool:
-    """`xs = xs[1:]` copies everything that is left; `ids = ids[5000:]` drops a batch.
+def is_slice_of(name: str, value: ast.AST) -> bool:
+    return isinstance(value, ast.Subscript) and isinstance(value.slice, ast.Slice) and ast.unparse(value.value) == name
 
-    `until_empty`: in a `while`, where `data = data[size:]` takes one piece after another."""
-    if not (isinstance(value, ast.Subscript) and isinstance(value.slice, ast.Slice) and ast.unparse(target) == ast.unparse(value.value)):
+
+def drops_first_elements(target: ast.AST, value: ast.AST, *, in_while: bool) -> bool:
+    """`xs = xs[1:]` copies everything that is left; `ids = ids[5000:]` drops a batch, `xs = xs[-n:]` keeps the last few.
+
+    `data = data[size:]` takes one piece after another only in a `while`."""
+    if not is_slice_of(ast.unparse(target), value):
         return False
     start = value.slice.lower
     if start is None or value.slice.upper is not None or value.slice.step is not None:
         return False
     if isinstance(start, ast.Constant):
         return isinstance(start.value, int) and start.value <= FRONT_DROP_LIMIT  # `df["2024-01-01":]` slices by label
-    return until_empty
+    return in_while and not isinstance(start, ast.UnaryOp)
 
 
 def joins_by_adding(node: ast.Call, name: str) -> bool:

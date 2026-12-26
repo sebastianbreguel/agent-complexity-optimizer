@@ -65,3 +65,16 @@ func countMatches(pattern string, lines []string) int {
 	}
 	return total
 }
+
+func longest(names []string) []string {
+	found := []string{}
+	for _, name := range names {
+		pattern := regexp.MustCompilePOSIX("a+|ab") // expect: regex-compile-in-loop
+		found = append(found, pattern.FindString(name))
+	}
+	return found
+}
+
+var version = sync.OnceValue(func() *Version {
+	return parse(regexp.MustCompile(`v\d+`))
+})

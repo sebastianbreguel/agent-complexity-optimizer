@@ -37,6 +37,15 @@ def test_multiline_template_is_skipped():
     assert [f.line for f in scan_text("t.ts", ".ts", lines)] == [5]
 
 
+def test_a_file_does_not_change_what_the_next_one_reports():
+    def nested_loops() -> list[int]:
+        return [f.line for f in scan_text("b.kt", ".kt", ["users.forEach {", "    team.members.forEach { print(it) }", "}"])]
+
+    assert nested_loops() == [2]
+    scan_text("a.kt", ".kt", ["orders.map {", "    team -> team.name", "}"])  # binds `team` in its own callback
+    assert nested_loops() == [2]
+
+
 @pytest.mark.parametrize(
     ("rule", "depth", "python", "typescript"),
     [

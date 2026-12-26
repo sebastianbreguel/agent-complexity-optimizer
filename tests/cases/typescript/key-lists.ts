@@ -32,3 +32,9 @@ export function hasValue(record: Record<string, string>, value: string) {
 export function fields(record: Record<string, string>) {
   return Object.keys(record).filter((field) => record[field].includes("x"));
 }
+
+const SIZES = new Map([["small", 1]]);
+
+export function isSize(size: string) {
+  return [...SIZES.keys()].includes(size) || Array.from(SIZES.keys()).includes(size);
+}

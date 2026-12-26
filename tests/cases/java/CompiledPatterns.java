@@ -18,6 +18,11 @@ class CompiledPatterns {
         return title.replaceAll("[^a-z]+", "-"); // expect: regex-compile-per-call
     }
 
+    String cleaned(String name) {
+        return name.trim()
+            .replaceAll("[^a-z]+", "-"); // expect: regex-compile-per-call
+    }
+
     boolean matches(String pattern, String text) {
         return Pattern.compile(pattern).matcher(text).matches();
     }
