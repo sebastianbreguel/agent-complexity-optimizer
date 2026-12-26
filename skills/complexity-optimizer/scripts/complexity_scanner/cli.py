@@ -1,8 +1,10 @@
 """Command line: pick files, scan them, rank the findings, print the report, set the exit code."""
 
 import argparse
+import os
 import subprocess
 from dataclasses import dataclass, field
+from itertools import repeat
 from pathlib import Path
 
 from .baseline import mark_new, read_baseline, write_baseline
@@ -12,6 +14,12 @@ from .ranking import annotate, density, hotspots, rank
 from .report import Report, render_json, render_lines, render_markdown
 from .rules import RULES, SEVERITY_ORDER, render_rule, render_rule_list
 from .scanners import scan_source
+
+# Measured on 9 public repositories with 8 cores: with fewer files, the processes save a few ms and use
+# three times the CPU; with more processes, the scan ends at about the same time.
+MIN_FILES_TO_SPLIT = 500
+MAX_PROCESSES = 6
+FILES_PER_BATCH = 8
 
 
 def parse_args(argv: list[str] | None) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
@@ -61,6 +69,34 @@ def scan_files(root: Path, paths: list[Path], include_tests: bool) -> ScanResult
     return result
 
 
+def scan_in_processes(root: Path, paths: list[Path], include_tests: bool) -> ScanResult:
+    """The result of `scan_files`, in the same order. Where processes cannot start, `scan_files` itself."""
+    processes = min(MAX_PROCESSES, os.cpu_count() or 1)
+    if processes == 1 or len(paths) < MIN_FILES_TO_SPLIT:
+        return scan_files(root, paths, include_tests)
+    import concurrent.futures  # 5 ms that a small scan does not need
+    import multiprocessing
+
+    batches = [paths[start : start + FILES_PER_BATCH] for start in range(0, len(paths), FILES_PER_BATCH)]
+    result = ScanResult()
+    running_before = set(multiprocessing.active_children())
+    try:
+        with concurrent.futures.ProcessPoolExecutor(processes) as pool:
+            for batch in pool.map(scan_files, repeat(root), batches, repeat(include_tests)):
+                result.findings += batch.findings
+                result.scanned_paths |= batch.scanned_paths
+                result.scanned_lines += batch.scanned_lines
+                result.skipped_tests += batch.skipped_tests
+                result.generated_paths += batch.generated_paths
+    except (OSError, ImportError, RuntimeError):  # also what it raises when it cannot start a thread or a process dies
+        # A process limit can stop the pool halfway. The processes that did start would keep this one from ending.
+        for process in set(multiprocessing.active_children()) - running_before:
+            process.terminate()
+            process.join()
+        return scan_files(root, paths, include_tests)
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser, args = parse_args(argv)
     if args.rules or args.explain:
@@ -75,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     except (subprocess.CalledProcessError, FileNotFoundError, IndexError) as exc:
         parser.error(f"--changed {args.changed}: {getattr(exc, 'stderr', '') or exc}".strip())
 
-    scan = scan_files(root, paths, args.include_tests)
+    scan = scan_in_processes(root, paths, args.include_tests)
     ranked = rank(scan.findings)
     try:
         diff = mark_new(ranked, read_baseline(args.baseline), scan.scanned_paths) if args.baseline else None
