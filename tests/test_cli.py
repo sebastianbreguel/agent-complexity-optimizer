@@ -217,6 +217,7 @@ class TestLargeRepository:
     def test_same_result_as_one_process(self, tmp_path: Path, paths: list[Path]):
         split = cli.scan_in_processes(tmp_path, paths, include_tests=False)
         assert split == cli.scan_files(tmp_path, paths, include_tests=False)
+        assert cli.scan_in_processes(tmp_path, paths, include_tests=True) == cli.scan_files(tmp_path, paths, include_tests=True)
         assert all(vars(split).values())  # an empty field proves nothing about how the batches are joined
         assert [f.path for f in split.findings] == [f"orders_{number:03}.py" for number in range(cli.MIN_FILES_TO_SPLIT)]
 
