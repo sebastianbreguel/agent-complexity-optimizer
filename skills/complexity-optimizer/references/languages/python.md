@@ -10,9 +10,9 @@ Each item: the inefficient pattern, why it costs, the better version, and the sc
 - **Sorting inside a loop** (`sorted(...)` on a growing list): sort once after the loop, use `heapq` for top-k, or `bisect.insort` to keep order incrementally. *sort-in-loop*
 - **Nested loops to match two collections:** index one side in a dict keyed by the join field, then do one pass. *nested-loop*
 - **`copy.deepcopy` per item:** copy once, or copy only the fields that change. *deep-copy-in-loop*
-- **Recomputing the same value in a loop** (a `len()` of an unchanged list is fine; a regex compile, a DB lookup, or a parse of the same config is not): hoist it out, or cache with `functools.cache` when inputs are hashable and results don't go stale.
+- **Recomputing the same value in a loop** (a `len()` of an unchanged list is fine; a regex compile, a DB lookup, or a parse of the same config is not): hoist it out, or cache with `functools.cache` when inputs are hashable and results don't go stale. *invariant-work-in-loop, construct-in-loop*
 - **String building with `+=` in a hot loop:** CPython often optimizes it, but not reliably (for example when another reference exists); prefer `"".join(parts)`.
-- **Exponential recursion** (naive Fibonacci-style recurrences, backtracking without pruning): memoize with `functools.cache` or convert to dynamic programming. Search for recursive functions called twice per level.
+- **Exponential recursion** (naive Fibonacci-style recurrences, backtracking without pruning): memoize with `functools.cache` or convert to dynamic programming. *exponential-recursion*; search by hand for recursion that goes through a second function.
 
 ## I/O, databases and async
 
@@ -20,7 +20,7 @@ Each item: the inefficient pattern, why it costs, the better version, and the sc
 - **Django lazy relations in loops or templates** (`for order in orders: order.customer.name`): `select_related` (FK, one-to-one) or `prefetch_related` (many-to-many, reverse FK). Verify with `assertNumQueries` or django-debug-toolbar.
 - **SQLAlchemy lazy loading:** `selectinload` / `joinedload` in the query; `raiseload("*")` in tests to catch accidental lazy loads.
 - **`await` per element in a `for` loop:** independent calls run one after another. Use `asyncio.gather` with a limit (`asyncio.Semaphore`), or `asyncio.TaskGroup` (3.11+). *await-in-loop*
-- **Blocking calls inside `async def`** (`requests`, `time.sleep`, heavy CPU, sync DB drivers): they stall the event loop for every request. Use async clients (`httpx.AsyncClient`, `asyncpg`), `asyncio.sleep`, or `asyncio.to_thread` for unavoidable blocking work. Search `async def` bodies for `requests.`, `time.sleep`, `open(`.
+- **Blocking calls inside `async def`** (`requests`, `time.sleep`, heavy CPU, sync DB drivers): they stall the event loop for every request. Use async clients (`httpx.AsyncClient`, `asyncpg`), `asyncio.sleep`, or `asyncio.to_thread` for unavoidable blocking work. *blocking-call-in-async*; search `async def` bodies for `open(`.
 - **Row-by-row inserts/updates:** use `executemany`, `bulk_create` / `bulk_update`, `insert().values([...])`, or `COPY` for large loads.
 - **Reading a whole file or result set into memory** when streaming works: iterate the file object, use server-side cursors or `yield_per`.
 

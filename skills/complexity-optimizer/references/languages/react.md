@@ -12,7 +12,7 @@ Rendering cost is (work per render) x (number of renders). Reduce either one, an
 ## Number of renders
 
 - **Inline objects/arrays/functions passed to memoized children** (`style={{...}}`, `options={[...]}`, `onClick={() => ...}`): they break `React.memo`. Stabilize with `useMemo` / `useCallback` only where a memoized child or an effect dependency needs it.
-- **Context values that change every render** (`value={{ user, setUser }}`): every consumer re-renders. Memoize the value, or split fast-changing and slow-changing contexts.
+- **Context values that change every render** (`value={{ user, setUser }}`): every consumer re-renders. Memoize the value, or split fast-changing and slow-changing contexts. *render-identity-churn*
 - **State kept too high:** typing in one input re-renders the whole page. Move state down to the component that uses it.
 - **Missing or unstable `key` in lists** (`key={index}` on reorderable lists, `key={Math.random()}`): React remounts items. Use a stable id.
 - **Data fetching waterfalls** (child fetches only after parent's fetch finishes): fetch in parallel at the route/loader level, or use a data library (TanStack Query, SWR, RSC) that dedupes and caches.
@@ -20,7 +20,7 @@ Rendering cost is (work per render) x (number of renders). Reduce either one, an
 
 ## Detect
 
-The scanner flags `render-derived-work` in PascalCase components. Also search for `useEffect(` blocks that only call a setter, `value={{` on providers, `key={index}` / `key={i}`, and lists rendered without virtualization. The React Compiler (when enabled) memoizes automatically; don't add manual memoization it already covers.
+The scanner flags `render-derived-work` in PascalCase components, and `render-identity-churn` for random keys, inline provider values and components defined inside another. Also search for `useEffect(` blocks that only call a setter, `key={index}` / `key={i}`, and lists rendered without virtualization. The React Compiler (when enabled) memoizes automatically; don't add manual memoization it already covers.
 
 ## Measure
 

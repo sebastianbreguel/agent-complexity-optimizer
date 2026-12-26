@@ -34,6 +34,7 @@ DEFAULT_EXCLUDES = {
     ".turbo",
     ".gradle",
     "Pods",
+    ".yarn",
 }
 
 SOURCE_EXTENSIONS = {

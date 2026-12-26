@@ -25,6 +25,12 @@ jobs:
       - name: Run scanner tests
         run: pytest tests/ -v
 
+      - name: Rule benchmarks that need NumPy (skipped above)
+        if: matrix.python-version == '3.12'
+        run: |
+          pip install numpy scipy pandas numba
+          pytest tests/test_rule_benchmarks.py
+
       - name: Rule precision/recall on labeled cases
         run: python scripts/evaluate_rules.py
 

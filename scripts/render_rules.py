@@ -33,6 +33,12 @@ LANGUAGES = {
     "csharp": "C#",
     "ruby": "Ruby",
     "rust": "Rust",
+    "php": "PHP",
+    "cpp": "C++",
+    "scala": "Scala",
+    "swift": "Swift",
+    "lua": "Lua",
+    "r": "R",
     "shell": "Shell",
 }
 
@@ -42,6 +48,9 @@ def languages_per_rule() -> dict[str, list[str]]:
     for (path, _), (marker, rule) in load_markers(DEFAULT_CASES).items():
         if marker == "expect":
             found[rule].add(path.split("/")[0])
+    unlisted = set().union(*found.values()) - LANGUAGES.keys()
+    if unlisted:
+        raise SystemExit(f"Add to LANGUAGES in scripts/render_rules.py: {', '.join(sorted(unlisted))}")
     return {rule: [label for folder, label in LANGUAGES.items() if folder in folders] for rule, folders in found.items()}
 
 

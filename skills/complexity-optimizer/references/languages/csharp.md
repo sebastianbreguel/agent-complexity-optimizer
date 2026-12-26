@@ -21,7 +21,7 @@
 ## Async
 
 - **`await` per element for independent calls:** `await Task.WhenAll(items.Select(...))`, limited with `Parallel.ForEachAsync` (`MaxDegreeOfParallelism`) or `SemaphoreSlim`. *await-in-loop*
-- **`.Result` / `.Wait()` on tasks:** blocks threads and can deadlock; await instead.
+- **`.Result` / `.Wait()` / `.GetAwaiter().GetResult()` on tasks:** blocks threads and can deadlock; await instead. *blocking-call-in-async* flags the last one and `Thread.Sleep`; search for the others.
 
 ## Measure
 

@@ -18,7 +18,7 @@ Always measure with `--release`; debug builds can be 10-100x slower and mislead 
 
 - **Unbuffered file or socket I/O** (`File::read` / `write` in small chunks): wrap in `BufReader` / `BufWriter`.
 - **`.await` per element for independent futures:** `futures::future::join_all`, or `stream::iter(...).buffer_unordered(n)` for a concurrency limit. *await-in-loop*
-- **Blocking calls inside async tasks** (`std::fs`, heavy CPU): `tokio::task::spawn_blocking` or async equivalents.
+- **Blocking calls inside async tasks** (`std::fs`, heavy CPU): `tokio::task::spawn_blocking` or async equivalents. *blocking-call-in-async*
 - **Holding a `Mutex` guard across `.await`:** serializes tasks and can deadlock with `std::sync::Mutex`; drop the guard first or use `tokio::sync::Mutex`.
 
 ## Measure

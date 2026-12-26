@@ -19,6 +19,22 @@ class Report {
         return sb.toString();
     }
 
+    /*
+    for (Row row : rows) {
+        for (Row other : rows) {
+            visit(row, other);
+        }
+    }
+    */
+    int totalOf(List<Row> rows) {
+        // String total = "";
+        int total = 0;
+        for (Row row : rows) {
+            total += row.count;
+        }
+        return total;
+    }
+
     void match(List<User> users, List<Order> orders) {
         for (User u : users) {
             for (Order o : orders) { // expect: nested-loop
@@ -55,4 +71,16 @@ class Report {
             Job job = jobs.remove(0); // expect: list-shift-in-loop
         }
     }
+
+    void pairsAfterText(List<Row> rows) {
+        String request = """
+            Accept: */*
+            """;
+        for (Row row : rows) {
+            for (Row other : rows) { // expect: nested-loop
+                visit(row, other);
+            }
+        }
+    }
+    /* end */
 }

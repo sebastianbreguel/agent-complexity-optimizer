@@ -125,11 +125,11 @@ Complexity: O(n^2) to O(n).
 
 ### Per-iteration setup work
 
-Symptom: compiling a regex, building a formatter, deep-copying a template, or parsing the same config inside a loop or per request.
+Symptom: compiling a regex, building a formatter, opening a client or connection, deep-copying a template, parsing the same config, or repeating an aggregate that doesn't change (`x / sum(values)`) inside a loop or per request.
 
 Preferred fix: hoist it out of the loop or to module/static scope; copy only what changes.
 
-Complexity: removes a constant (sometimes large) per iteration; matters in hot paths.
+Complexity: removes a constant (sometimes large) per iteration; matters in hot paths. A repeated aggregate or `set(ys)` scans the collection every time, so hoisting it goes from O(n*m) to O(n + m).
 
 ### Row-by-row DataFrame work
 

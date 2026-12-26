@@ -11,6 +11,7 @@ For React components see `react.md`. Each item: pattern, cost, better version, a
 - **Sorting inside a loop or on every call of a hot function:** sort once and cache, or keep a sorted structure. *sort-in-loop*
 - **`JSON.parse(JSON.stringify(x))` / `structuredClone` / `cloneDeep` per item:** copy once, or update immutably only the changed path. *deep-copy-in-loop*
 - **`new RegExp(...)` in a loop:** compile once outside. *regex-compile-in-loop*
+- **`new Intl.NumberFormat(...)` or `toLocaleString(locale)` per item:** building the formatter costs far more than using it. Build one and call `format`. *construct-in-loop*
 - **Chains like `.filter().map().filter()` on large arrays in hot paths:** each link allocates a new array; merge them into one loop or one `reduce` when profiling shows it matters.
 - **`Object.keys(obj).length` / `Object.entries` inside loops over the same object:** compute once.
 - **`array.length` in a `for` header:** not a problem in modern engines; don't "optimize" it.
@@ -22,7 +23,7 @@ For React components see `react.md`. Each item: pattern, cost, better version, a
 - **Repository/ORM call per element** (`await repo.findOne(...)` in a loop): one query with `In([...ids])` / `where: { id: { in: ids } }`, then index the result in a `Map`. *io-or-query-in-loop*
 - **TypeORM/Prisma relations loaded lazily in loops:** load them with `relations` / `include` in the original query; turn on query logging (`logging: true`, Prisma `log: ["query"]`) to count queries.
 - **Row-by-row `save()` in a loop:** `save(entities)` with an array, `insertMany` / `createMany`, or a single `UPDATE ... WHERE id IN`.
-- **Sync APIs on the request path** (`fs.readFileSync`, `crypto.pbkdf2Sync`, large `JSON.parse` of big payloads): they block the event loop for every request. Use async versions, streams, or a worker thread.
+- **Sync APIs on the request path** (`fs.readFileSync`, `crypto.pbkdf2Sync`, large `JSON.parse` of big payloads): they block the event loop for every request. Use async versions, streams, or a worker thread. *blocking-call-in-async* flags the `*Sync` calls.
 - **Unbounded in-memory caches** (`const cache = {}` that only grows): memory leak under load. Use an LRU with a max size and TTL.
 
 ## TypeScript build and tooling

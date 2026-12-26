@@ -8,7 +8,7 @@
 - **`regexp.MustCompile` inside a function called per request or per item:** compile once at package level. *regex-compile-in-loop*
 - **Sorting inside a loop:** sort once (`slices.Sort`, `sort.Slice`), or use `container/heap` for top-k. *sort-in-loop*
 - **Removing from the front** (`s = append(s[:0], s[1:]...)` per element): use an index or a ring buffer.
-- **`defer` inside a long loop:** runs only when the function returns, so resources pile up. Close explicitly in the loop body or move the body into a function.
+- **`defer` inside a long loop:** runs only when the function returns, so resources pile up. Close explicitly in the loop body or move the body into a function. *defer-in-loop*
 - **Converting `[]byte` <-> `string` repeatedly in hot paths:** each conversion copies; keep one representation.
 - **Values escaping to the heap unnecessarily:** `go build -gcflags=-m` shows what escapes; returning pointers to small structs or capturing loop variables in closures can force allocations.
 

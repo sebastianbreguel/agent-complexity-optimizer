@@ -6,6 +6,9 @@ Names are compared by whole tokens (`userRepository` -> user, repository), never
 
 import re
 
+# A loop over at most this many literal elements costs the same whatever the input is.
+BOUNDED_ITERATION_LIMIT = 10
+
 # A loop over chunks/batches/pages is usually the batching fix already applied.
 BATCH_TOKENS = {"chunk", "chunks", "chunked", "batch", "batches", "batched", "page", "pages", "paginate", "paginated"}
 BATCH_SIZE_PREFIXES = {"chunk", "batch", "page"}  # `batch_size`, `pageSize`: a loop stepping by it walks batches
@@ -16,6 +19,10 @@ SEQUENTIAL_TOKENS = {"sequential", "sequentially", "serial", "serially"}
 # `users_by_id`, `tgt_map`, `seenIds`: names people give to dicts/sets, where lookups are O(1).
 HASHED_NAME_TOKENS = {"map", "dict", "set", "lookup", "index", "cache", "registry", "counter", "counts", "seen", "visited"}
 HASHED_PREFIX_TOKENS = {"seen", "visited"}
+# Singular names people give to one text, where `includes` looks for a substring.
+TEXT_NAME_TOKENS = {"text", "string", "str", "name", "path", "url", "line", "content", "message", "html", "title", "label", "word", "filename"}
+# `memo`, `price_cache`, `seenIds`: a function that uses one keeps the results of earlier calls.
+MEMORY_TOKENS = {"memo", "memoize", "memoized", "cache", "cached", "seen", "visited"}
 UPPER_CONSTANT_RE = re.compile(r"^_*[A-Z][A-Z0-9_]*[A-Z0-9]$")
 
 
@@ -27,6 +34,15 @@ def name_tokens(name: str) -> list[str]:
 def is_hashed_name(name: str) -> bool:
     tokens = name_tokens(name)
     return bool(tokens) and (tokens[-1] in HASHED_NAME_TOKENS or tokens[0] in HASHED_PREFIX_TOKENS or "by" in tokens[1:-1])
+
+
+def is_memory_name(name: str) -> bool:
+    return bool(MEMORY_TOKENS & set(name_tokens(name)))
+
+
+def is_text_name(name: str) -> bool:
+    tokens = name_tokens(name)
+    return bool(tokens) and tokens[-1] in TEXT_NAME_TOKENS
 
 
 def is_constant_name(name: str) -> bool:

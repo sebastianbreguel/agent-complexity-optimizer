@@ -91,3 +91,18 @@ def existing_ids(rows) -> set[str]:
 def only_new(items, rows):
     existing = existing_ids(rows)
     return [i for i in items if i.id not in existing]
+
+
+def named_sides(rows):
+    sides = ("left", "right")
+    for row in rows:
+        if row.side in set(sides):
+            print(row)
+
+
+def looked_up_right_after(rows, prices, order):
+    for row in rows:
+        if row.sku in prices:
+            print(prices[row.sku])
+        if row.sku in order:  # expect: membership-in-loop
+            print(order[0])
