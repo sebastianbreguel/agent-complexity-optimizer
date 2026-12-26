@@ -5,7 +5,7 @@
 - **`list.contains(x)` / `indexOf` inside a loop:** O(n*m) on `ArrayList`. Use a `HashSet` / `HashMap` built once. *membership-in-loop*
 - **`String s += piece` in a loop:** each append copies the string, O(n^2). Use `StringBuilder` (Java, Kotlin `buildString { }`) or `String.join` / `joinToString`. *string-concat-in-loop*
 - **`list.remove(0)` / `list.add(0, x)` on `ArrayList` in a loop:** shifts every element. Use `ArrayDeque`. *list-shift-in-loop*
-- **`Pattern.compile` per call:** compile once into a `static final` field (Kotlin: top-level `val` or companion object). *regex-compile-in-loop*
+- **`Pattern.compile` per call:** compile once into a `static final` field (Kotlin: top-level `val` or companion object). *regex-compile-in-loop, regex-compile-per-call*
 - **Nested loops or stream-inside-stream to join collections:** group one side with `Collectors.groupingBy` / Kotlin `associateBy` / `groupBy`, then look up. *nested-loop*
 - **Boxing in hot numeric loops** (`List<Integer>`, `Map<Long, ...>`): use primitive arrays or specialized collections when profiling shows allocation pressure.
 - **Kotlin: chaining many operators on large lists** (`filter`, `map`, `filter`): each allocates a list; use `asSequence()` for long chains on big collections.

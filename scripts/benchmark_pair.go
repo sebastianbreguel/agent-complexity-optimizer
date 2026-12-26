@@ -13,16 +13,22 @@ import (
 	"time"
 )
 
-func secondsPerCall(run func(), minSeconds float64) float64 {
-	for calls := 1; ; calls *= 2 {
-		start := time.Now()
-		for range calls {
-			run()
-		}
-		if seconds := time.Since(start).Seconds(); seconds >= minSeconds {
-			return seconds / float64(calls)
-		}
+func secondsFor(run func(), calls int) float64 {
+	start := time.Now()
+	for range calls {
+		run()
 	}
+	return time.Since(start).Seconds()
+}
+
+func secondsPerCall(run func(), minSeconds float64) float64 {
+	calls := 1
+	seconds := secondsFor(run, calls)
+	for seconds < minSeconds {
+		calls *= 2
+		seconds = secondsFor(run, calls)
+	}
+	return seconds / float64(calls)
 }
 
 func median(samples []float64) float64 {
@@ -31,29 +37,29 @@ func median(samples []float64) float64 {
 }
 
 func main() {
-	mode, numbers := os.Args[1], []float64{}
+	mode, numericArguments := os.Args[1], []float64{}
 	for _, argument := range os.Args[2:] {
 		number, err := strconv.ParseFloat(argument, 64)
 		if err != nil {
 			panic(err)
 		}
-		numbers = append(numbers, number)
+		numericArguments = append(numericArguments, number)
 	}
 	rows := []map[string]any{}
 	if mode == "check" {
-		for _, n := range numbers {
+		for _, n := range numericArguments {
 			rows = append(rows, map[string]any{"n": n, "same": reflect.DeepEqual(before(makeInput(int(n))), after(makeInput(int(n))))})
 		}
 	} else {
-		minSeconds, repeats, sizes := numbers[0], int(numbers[1]), numbers[2:]
+		minSeconds, repeats, sizes := numericArguments[0], int(numericArguments[1]), numericArguments[2:]
 		for _, n := range sizes {
 			input := makeInput(int(n))
-			slow, fast := make([]float64, repeats), make([]float64, repeats)
+			beforeSamples, afterSamples := make([]float64, repeats), make([]float64, repeats)
 			for round := range repeats {
-				slow[round] = secondsPerCall(func() { before(input) }, minSeconds)
-				fast[round] = secondsPerCall(func() { after(input) }, minSeconds)
+				beforeSamples[round] = secondsPerCall(func() { before(input) }, minSeconds)
+				afterSamples[round] = secondsPerCall(func() { after(input) }, minSeconds)
 			}
-			rows = append(rows, map[string]any{"n": int(n), "before_seconds": median(slow), "after_seconds": median(fast)})
+			rows = append(rows, map[string]any{"n": int(n), "before_seconds": median(beforeSamples), "after_seconds": median(afterSamples)})
 		}
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(rows); err != nil {

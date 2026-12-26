@@ -383,7 +383,7 @@
   },
   {
    "rule": "regex-compile-in-loop",
-   "task": "Count the lines with an error code. V8 caches compiled patterns by their text, so the gap is smaller than in Go or Java.",
+   "task": "Count the lines with an error code. V8 caches compiled patterns by their text, so this measures the lookup and not a compilation.",
    "small": {
     "n": 10,
     "before_seconds": 5.940653533935546e-07,

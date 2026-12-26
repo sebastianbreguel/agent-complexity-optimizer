@@ -47,8 +47,8 @@ One scan of the same 32 public repositories (listed below), without tests or min
 
 | Linter, its performance rules | Reads | It reports | Both | We report there |
 |---|---|---:|---:|---:|
-| ruff 0.17.8 | Python, 11 repositories | 3,277 | 132 | 4,934 |
-| oxlint 1.81.0 | JavaScript and TypeScript, 18 | 2,879 | 1,112 | 4,422 |
+| ruff 0.17.8 | Python, 11 repositories | 3,277 | 132 | 4,935 |
+| oxlint 1.99.0 | JavaScript and TypeScript, 18 | 2,879 | 1,117 | 4,437 |
 | rubocop-performance 1.27.0 | Ruby, 2 | 589 | 31 | 1,347 |
 | PMD 7.30.0 | Java, 2 | 421 | 17 | 124 |
 
@@ -61,13 +61,15 @@ Where both look for the same pattern:
 
 | Their rule | They report | Both | What we skip |
 |---|---:|---:|---|
-| `no-await-in-loop` | 1,396 | 905 | retries, pagination, scripts, bundled files |
-| `no-accumulating-spread` | 115 | 100 | fixed keys and bundled files; 8 more are reported at the copy, further down |
+| `no-await-in-loop` | 1,396 | 905 | retries, pagination, bundled files |
+| `no-accumulating-spread` | 115 | 100 | fixed keys and bundled files, one miss; 9 more are reported at the copy, further down |
+| `jsx-no-constructed-context-values` | 46 | 38 | a value that a variable or a call holds; `value` after another attribute (one miss) |
 | `RUF015` (`list(x)[0]`) | 67 | 40 | read once, outside a loop |
-| `Performance/Detect` | 21 | 18 | blocks of several lines (missed) |
-| `Performance/InefficientHashSearch` | 20 | 10 | `values.include?`, linear with or without the copy |
+| `prefer-array-find` | 27 | 10 | `filter(Boolean)` over the parts of one text; `filter` over several lines (missed) |
+| `Performance/Detect` | 21 | 18 | blocks of several lines (missed) and `.rake` files |
+| `Performance/InefficientHashSearch` | 20 | 10 | `values.include?`, linear with or without the copy, and one constant |
 
-This comparison found gaps of ours: copies inside `reduce` went from 36 to 100 of those 115.
+This comparison found gaps of ours: copies inside `reduce` went from 36 to 100 of those 115, and contexts written as in React 19 (`<UserContext value={{ user }}>`) from 33 to 38 of those 46.
 
 ```bash
 ruff check --isolated --preview --output-format json REPOSITORIES \
@@ -82,6 +84,8 @@ plugins: [rubocop-performance]
 AllCops: { DisabledByDefault: true, SuggestExtensions: false, TargetRubyVersion: 3.4 }
 Performance: { Enabled: true }
 ```
+
+Then drop the paths that `is_test_path` in `complexity_scanner/discovery.py` matches and those with `.min.`, and match by file and line. Ours: `analyze_complexity.py REPOSITORY --format json --max-findings 1000000`, one repository at a time.
 
 <details><summary>Repositories and commits</summary>
 
