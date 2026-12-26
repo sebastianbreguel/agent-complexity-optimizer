@@ -75,9 +75,11 @@ def scan_in_processes(root: Path, paths: list[Path], include_tests: bool) -> Sca
     if processes == 1 or len(paths) < MIN_FILES_TO_SPLIT:
         return scan_files(root, paths, include_tests)
     import concurrent.futures  # 5 ms that a small scan does not need
+    import multiprocessing
 
     batches = [paths[start : start + FILES_PER_BATCH] for start in range(0, len(paths), FILES_PER_BATCH)]
     result = ScanResult()
+    running_before = set(multiprocessing.active_children())
     try:
         with concurrent.futures.ProcessPoolExecutor(processes) as pool:
             for batch in pool.map(scan_files, repeat(root), batches, repeat(include_tests)):
@@ -86,7 +88,11 @@ def scan_in_processes(root: Path, paths: list[Path], include_tests: bool) -> Sca
                 result.scanned_lines += batch.scanned_lines
                 result.skipped_tests += batch.skipped_tests
                 result.generated_paths += batch.generated_paths
-    except (OSError, ImportError, NotImplementedError, concurrent.futures.BrokenExecutor):
+    except (OSError, ImportError, RuntimeError):  # also what it raises when it cannot start a thread or a process dies
+        # A process limit can stop the pool halfway. The processes that did start would keep this one from ending.
+        for process in set(multiprocessing.active_children()) - running_before:
+            process.terminate()
+            process.join()
         return scan_files(root, paths, include_tests)
     return result
 
