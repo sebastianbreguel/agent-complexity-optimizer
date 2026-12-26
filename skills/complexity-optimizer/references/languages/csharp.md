@@ -5,7 +5,7 @@
 - **`list.Contains(x)` / `IndexOf` / LINQ `FirstOrDefault(pred)` inside a loop:** O(n*m). Build a `HashSet<T>` or `Dictionary<K, V>` (`ToDictionary`, `ToLookup`) once. *membership-in-loop, nested-loop*
 - **`string s += piece` in a loop:** use `StringBuilder` or `string.Join`. *string-concat-in-loop*
 - **`list.RemoveAt(0)` / `Insert(0, x)` in a loop:** use `Queue<T>` / `LinkedList<T>`. *list-shift-in-loop*
-- **`new Regex(...)` per call:** make it `static readonly` with `RegexOptions.Compiled`, or use `[GeneratedRegex]` (.NET 7+). *regex-compile-in-loop*
+- **`new Regex(...)` per call:** make it `static readonly` with `RegexOptions.Compiled`, or use `[GeneratedRegex]` (.NET 7+). *regex-compile-in-loop, regex-compile-per-call*
 - **Enumerating an `IEnumerable` query several times:** each enumeration re-runs the query (or the DB call); materialize once with `ToList()` when reused.
 - **`Count()` on an `IEnumerable` to check emptiness:** use `Any()`, or `Count` on lists.
 - **Allocations in hot paths:** `Span<T>`, `ArrayPool<T>`, and `stackalloc` avoid them when profiling shows GC pressure.

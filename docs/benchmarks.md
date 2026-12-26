@@ -9,36 +9,38 @@ On every push, CI proves three things about each pair, and none of them depends 
 - it reports nothing on `after`;
 - both return the same, also for empty and one-element inputs.
 
-The times are from one machine (Darwin arm64, Python 3.13.18, Node 26.15.1). They give the scale and are not a CI gate.
+The times are from one machine (Darwin arm64, Python 3.13.18, Node 26.15.1, Go 1.27.5). They give the scale and are not a CI gate.
 
 | Rule | Task | n | Before | After | Faster | Before, n doubled | After, n doubled | Faster at small n |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| [`exponential-recursion`](rules.md#exponential-recursion) | Number of ways to climb n steps, one or two at a time. | 27 | 23.4 ms | 3.72 µs | **6,298x** | 812x | 2.2x | 1.3x (n = 6) |
-| [`sparse-convert-in-loop`](rules.md#sparse-convert-in-loop) | Number of stored values in each row of a sparse matrix. | 1,000 | 31.6 ms | 22.8 µs | **1,387x** | 2.1x | 1.2x | 18x (n = 10) |
-| [`dataframe-row-loop`](rules.md#dataframe-row-loop) | Total price of every line of an order. | 40,000 | 345 ms | 279 µs | **1,239x** | 2.0x | 1.8x | 3.5x (n = 10) |
-| [`membership-in-loop`](rules.md#membership-in-loop) | Keep the rows whose id is not blocked. | 8,000 | 227 ms | 268 µs | **846x** | 4.1x | 2.1x | 1.2x (n = 10) |
-| [`prefix-rescan-in-loop`](rules.md#prefix-rescan-in-loop) | Balance after every movement. | 6,000 | 84.9 ms | 109 µs | **781x** | 4.0x | 1.8x | 4.1x (n = 10) |
-| [`nested-loop`](rules.md#nested-loop) | Attach each order to its user. | 2,000 | 178 ms | 236 µs | **757x** | 4.4x | 2.0x | 3.9x (n = 10) |
-| [`process-per-item`](rules.md#process-per-item) | Print the file name of every path. | 500 | 1.41 s | 3 ms | **471x** | 2.0x | 2.3x | 567x (n = 10) |
-| [`invariant-work-in-loop`](rules.md#invariant-work-in-loop) | Share of the total for every value. | 4,000 | 44.8 ms | 119 µs | **376x** | 4.2x | 1.9x | 2.8x (n = 10) |
-| [`deep-copy-in-loop`](rules.md#deep-copy-in-loop) | One configuration per variant, where only the name changes. | 2,000 | 77.2 ms | 206 µs | **374x** | 2.0x | 2.0x | 350x (n = 10) |
-| [`mask-scan-in-loop`](rules.md#mask-scan-in-loop) | Sum of the values of each group. | 40,000 | 48.2 ms | 134 µs | **359x** | 3.8x | 2.2x | 1.6x (n = 10) |
-| [`quadratic-accumulation`](rules.md#quadratic-accumulation) | Join the pages of a paginated result. | 4,000 | 39 ms | 121 µs | **324x** | 4.5x | 1.9x | 1.6x (n = 10) |
-| [`repeated-scan`](rules.md#repeated-scan) | Count the paid orders of every user. | 4,000 | 20.4 ms | 109 µs | **187x** | 3.9x | 2.6x | 1.7x (n = 10) |
-| [`list-shift-in-loop`](rules.md#list-shift-in-loop) | Walk a queue in arrival order. | 80,000 | 503 ms | 3.03 ms | **166x** | 4.0x | 2.1x | 1.0x (n = 10) |
-| [`string-concat-in-loop`](rules.md#string-concat-in-loop) | Build a report line by line on an object. CPython extends a local string in place, but not an attribute. | 40,000 | 276 ms | 1.92 ms | **144x** | 3.7x | 2.2x | 0.9x (n = 10) |
-| [`sort-in-loop`](rules.md#sort-in-loop) | Median of everything seen so far, one reading at a time. | 4,000 | 304 ms | 2.57 ms | **119x** | 4.3x | 3.2x | 2.4x (n = 10) |
-| [`jit-compile-per-call`](rules.md#jit-compile-per-call) | Sum an array with a compiled kernel. Compiling costs the same whatever the input size, so small calls lose the most. | 1,000,000 | 25.3 ms | 388 µs | **65x** | 1.1x | 2.0x | 179,081x (n = 10) |
-| [`construct-in-loop`](rules.md#construct-in-loop) | Format a column of prices. | 20,000 | 324 ms | 8.03 ms | **40x** | 2.0x | 2.0x | 4.0x (n = 10) |
-| [`await-in-loop`](rules.md#await-in-loop) | Fetch every page from a service that takes 1 ms to answer, at most 20 requests at once. | 400 | 514 ms | 32.9 ms | **16x** | 2.1x | 2.2x | 7.1x (n = 10) |
-| [`array-element-loop`](rules.md#array-element-loop) | Replace each id through a lookup table and shift the ones outside it. | 400,000 | 98.3 ms | 6.95 ms | **14x** | 2.0x | 2.0x | 1.3x (n = 10) |
-| [`full-scan-for-first`](rules.md#full-scan-for-first) | Find the first active user. The match sits a tenth of the way in; when nothing matches, both versions cost the same. | 200,000 | 5.35 ms | 445 µs | **12x** | 2.1x | 2.0x | 1.8x (n = 10) |
-| [`blocking-call-in-async`](rules.md#blocking-call-in-async) | Requests that arrive together, each one waiting 2 ms on a synchronous call. | 200 | 519 ms | 54.4 ms | **9.5x** | 2.0x | 1.9x | 4.9x (n = 10) |
-| [`full-sort-for-top-k`](rules.md#full-sort-for-top-k) | The five highest scores. | 400,000 | 53.5 ms | 7.07 ms | **7.6x** | 2.2x | 2.0x | 0.2x (n = 10) |
-| [`scalar-sync-in-loop`](rules.md#scalar-sync-in-loop) | Read a NumPy column into Python. On a GPU each `.item()` also waits for the device. | 1,000,000 | 286 ms | 38.8 ms | **7.4x** | 2.0x | 2.1x | 11x (n = 10) |
-| [`regex-compile-in-loop`](rules.md#regex-compile-in-loop) | Count the lines with an error code. V8 caches compiled patterns by their text, so the gap is smaller than in Go or Java. | 200,000 | 11.6 ms | 2.96 ms | **3.9x** | 2.0x | 2.1x | 4.0x (n = 10) |
-| [`stack-to-reduce`](rules.md#stack-to-reduce) | Largest value of two images, pixel by pixel. | 4,000,000 | 4.12 ms | 1.41 ms | **2.9x** | 2.2x | 1.9x | 6.9x (n = 10) |
-| [`io-or-query-in-loop`](rules.md#io-or-query-in-loop) | Load the users of a list of ids. SQLite in memory: a networked database adds a round trip to every query of `before`. | 20,000 | 21.8 ms | 11.2 ms | **2.0x** | 2.0x | 2.0x | 1.4x (n = 10) |
+| [`exponential-recursion`](rules.md#exponential-recursion) | Number of ways to climb n steps, one or two at a time. | 27 | 23 ms | 3.7 µs | **6,222x** | 837x | 2.3x | 1.2x (n = 6) |
+| [`sparse-convert-in-loop`](rules.md#sparse-convert-in-loop) | Number of stored values in each row of a sparse matrix. | 1,000 | 31.7 ms | 22.5 µs | **1,409x** | 2.1x | 1.2x | 18x (n = 10) |
+| [`dataframe-row-loop`](rules.md#dataframe-row-loop) | Total price of every line of an order. | 40,000 | 360 ms | 294 µs | **1,224x** | 2.0x | 1.8x | 3.6x (n = 10) |
+| [`membership-in-loop`](rules.md#membership-in-loop) | Keep the rows whose id is not blocked. | 8,000 | 226 ms | 273 µs | **828x** | 4.0x | 2.0x | 1.3x (n = 10) |
+| [`prefix-rescan-in-loop`](rules.md#prefix-rescan-in-loop) | Balance after every movement. | 6,000 | 86.6 ms | 111 µs | **782x** | 4.0x | 2.0x | 3.8x (n = 10) |
+| [`nested-loop`](rules.md#nested-loop) | Attach each order to its user. | 2,000 | 161 ms | 229 µs | **702x** | 4.0x | 2.0x | 4.0x (n = 10) |
+| [`process-per-item`](rules.md#process-per-item) | Print the file name of every path. | 500 | 1.7 s | 2.88 ms | **590x** | 1.9x | 1.9x | 600x (n = 10) |
+| [`invariant-work-in-loop`](rules.md#invariant-work-in-loop) | Share of the total for every value. | 4,000 | 46.9 ms | 124 µs | **378x** | 4.2x | 2.0x | 2.5x (n = 10) |
+| [`deep-copy-in-loop`](rules.md#deep-copy-in-loop) | One configuration per variant, where only the name changes. | 2,000 | 78.9 ms | 210 µs | **376x** | 2.0x | 2.0x | 345x (n = 10) |
+| [`mask-scan-in-loop`](rules.md#mask-scan-in-loop) | Sum of the values of each group. | 40,000 | 44.1 ms | 123 µs | **357x** | 3.4x | 1.9x | 1.6x (n = 10) |
+| [`quadratic-accumulation`](rules.md#quadratic-accumulation) | Join the pages of a paginated result. | 4,000 | 41.4 ms | 123 µs | **338x** | 4.6x | 1.9x | 1.6x (n = 10) |
+| [`list-shift-in-loop`](rules.md#list-shift-in-loop) | Walk a queue in arrival order. | 80,000 | 539 ms | 3.16 ms | **170x** | 4.2x | 2.1x | 1.0x (n = 10) |
+| [`repeated-scan`](rules.md#repeated-scan) | Count the paid orders of every user. | 4,000 | 20.8 ms | 131 µs | **159x** | 3.9x | 2.8x | 1.8x (n = 10) |
+| [`key-list-for-lookup`](rules.md#key-list-for-lookup) | Ask a record with n fields whether it has one of them. | 1,000 | 5.43 µs | 35.3 ns | **154x** | 2.5x | 1.0x | 6.4x (n = 10) |
+| [`string-concat-in-loop`](rules.md#string-concat-in-loop) | Build a report line by line on an object. CPython extends a local string in place, but not an attribute. | 40,000 | 291 ms | 1.98 ms | **147x** | 3.0x | 1.9x | 0.9x (n = 10) |
+| [`sort-in-loop`](rules.md#sort-in-loop) | Median of everything seen so far, one reading at a time. | 4,000 | 309 ms | 2.6 ms | **119x** | 4.2x | 3.2x | 2.4x (n = 10) |
+| [`jit-compile-per-call`](rules.md#jit-compile-per-call) | Sum an array with a compiled kernel. Compiling costs the same whatever the input size, so small calls lose the most. | 1,000,000 | 26.4 ms | 402 µs | **66x** | 1.0x | 2.0x | 187,765x (n = 10) |
+| [`construct-in-loop`](rules.md#construct-in-loop) | Format a column of prices. | 20,000 | 323 ms | 7.82 ms | **41x** | 2.0x | 2.0x | 4.0x (n = 10) |
+| [`await-in-loop`](rules.md#await-in-loop) | Fetch every page from a service that takes 1 ms to answer, at most 20 requests at once. | 400 | 467 ms | 25.5 ms | **18x** | 2.0x | 2.0x | 8.4x (n = 10) |
+| [`array-element-loop`](rules.md#array-element-loop) | Replace each id through a lookup table and shift the ones outside it. | 400,000 | 100 ms | 8.22 ms | **12x** | 1.9x | 2.4x | 1.3x (n = 10) |
+| [`full-scan-for-first`](rules.md#full-scan-for-first) | Find the first active user. The match sits a tenth of the way in; when nothing matches, both versions cost the same. | 200,000 | 5.44 ms | 448 µs | **12x** | 2.0x | 1.9x | 1.8x (n = 10) |
+| [`blocking-call-in-async`](rules.md#blocking-call-in-async) | Requests that arrive together, each one waiting 2 ms on a synchronous call. | 200 | 498 ms | 44.1 ms | **11x** | 2.0x | 1.9x | 7.1x (n = 10) |
+| [`full-sort-for-top-k`](rules.md#full-sort-for-top-k) | The five highest scores. | 400,000 | 56.3 ms | 7.23 ms | **7.8x** | 2.2x | 1.9x | 0.2x (n = 10) |
+| [`scalar-sync-in-loop`](rules.md#scalar-sync-in-loop) | Read a NumPy column into Python. On a GPU each `.item()` also waits for the device. | 1,000,000 | 304 ms | 39.3 ms | **7.7x** | 2.0x | 2.1x | 11x (n = 10) |
+| [`regex-compile-in-loop`](rules.md#regex-compile-in-loop) | Count the lines with an error code. V8 caches compiled patterns by their text, so this measures the lookup and not a compilation. | 200,000 | 12.1 ms | 2.97 ms | **4.1x** | 2.0x | 2.0x | 4.0x (n = 10) |
+| [`stack-to-reduce`](rules.md#stack-to-reduce) | Largest value of two images, pixel by pixel. | 4,000,000 | 5.33 ms | 1.53 ms | **3.5x** | 3.0x | 2.0x | 6.9x (n = 10) |
+| [`io-or-query-in-loop`](rules.md#io-or-query-in-loop) | Load the users of a list of ids. SQLite in memory: a networked database adds a round trip to every query of `before`. | 20,000 | 22.9 ms | 11.7 ms | **2.0x** | 2.0x | 2.0x | 1.4x (n = 10) |
+| [`regex-compile-per-call`](rules.md#regex-compile-per-call) | Join the words of n names with a hyphen, one call per name. | 20,000 | 22.8 ms | 11.9 ms | **1.9x** | 2.1x | 2.1x | 1.8x (n = 10) |
 
 How to read it:
 

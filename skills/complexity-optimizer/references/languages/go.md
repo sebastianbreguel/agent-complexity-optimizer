@@ -5,7 +5,7 @@
 - **Nested loops to match slices:** build a `map[K]V` (or `map[K]struct{}` as a set) once, then look up. *nested-loop, membership-in-loop*
 - **`s += piece` building strings in a loop:** strings are immutable, so each append copies, O(n^2). Use `strings.Builder` (and `b.Grow(n)` when the size is known). *string-concat-in-loop*
 - **`append` into a slice whose final size is known:** preallocate with `make([]T, 0, n)` to avoid repeated growth copies.
-- **`regexp.MustCompile` inside a function called per request or per item:** compile once at package level. *regex-compile-in-loop*
+- **`regexp.MustCompile` inside a function called per request or per item:** compile once at package level. *regex-compile-in-loop, regex-compile-per-call*
 - **Sorting inside a loop:** sort once (`slices.Sort`, `sort.Slice`), or use `container/heap` for top-k. *sort-in-loop*
 - **Removing from the front** (`s = append(s[:0], s[1:]...)` per element): use an index or a ring buffer.
 - **`defer` inside a long loop:** runs only when the function returns, so resources pile up. Close explicitly in the loop body or move the body into a function. *defer-in-loop*

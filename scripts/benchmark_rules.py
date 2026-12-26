@@ -16,8 +16,10 @@ import argparse
 import importlib.util
 import json
 import platform
+import shutil
 import statistics
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
@@ -29,6 +31,7 @@ PAIRS_FOLDER = ROOT / "benchmarks" / "rules"
 RESULTS = ROOT / "benchmarks" / "rules-results.json"
 TARGET = ROOT / "docs" / "benchmarks.md"
 JS_RUNNER = ROOT / "scripts" / "benchmark_pair.js"
+GO_RUNNER = ROOT / "scripts" / "benchmark_pair.go"
 
 SMALL_N = 10
 REPEATS = 5
@@ -110,6 +113,19 @@ def time_javascript(path: Path, sizes: Sequence[int]) -> list[Timing]:
     return [Timing(**row) for row in json.loads(subprocess.run(command, check=True, capture_output=True, text=True).stdout)]
 
 
+def run_go(path: Path, *arguments: str) -> list[dict]:
+    """Build the pair together with its runner, which Go wants in the same folder."""
+    with tempfile.TemporaryDirectory() as folder:
+        for source in (path, GO_RUNNER):
+            shutil.copy(source, folder)
+        command = ["go", "run", path.name, GO_RUNNER.name, *arguments]
+        return json.loads(subprocess.run(command, cwd=folder, check=True, capture_output=True, text=True).stdout)
+
+
+def time_go(path: Path, sizes: Sequence[int]) -> list[Timing]:
+    return [Timing(**row) for row in run_go(path, "time", str(MIN_SAMPLE_SECONDS), str(REPEATS), *map(str, sizes))]
+
+
 SHELL_RUNNER = """
 source "$1"; side=$2; calls=$3; paths=()
 for ((i = 0; i < $4; i++)); do paths+=("some/folder/file $i.txt"); done
@@ -134,7 +150,7 @@ def time_shell(path: Path, sizes: Sequence[int]) -> list[Timing]:
     return [timing(n) for n in sizes]
 
 
-TIMERS = {".py": time_python, ".js": time_javascript, ".sh": time_shell}
+TIMERS = {".py": time_python, ".js": time_javascript, ".go": time_go, ".sh": time_shell}
 
 
 # -- the pairs ---------------------------------------------------------------------
@@ -227,7 +243,8 @@ def render(measured: dict) -> str:
 
 def machine() -> str:
     node = subprocess.run(["node", "--version"], check=True, capture_output=True, text=True).stdout.strip()
-    return f"{platform.system()} {platform.machine()}, Python {platform.python_version()}, Node {node.lstrip('v')}"
+    go = subprocess.run(["go", "env", "GOVERSION"], check=True, capture_output=True, text=True).stdout.strip()
+    return f"{platform.system()} {platform.machine()}, Python {platform.python_version()}, Node {node.lstrip('v')}, Go {go.removeprefix('go')}"
 
 
 def main() -> None:

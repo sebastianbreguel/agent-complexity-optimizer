@@ -37,3 +37,11 @@ export function useIds() {
   const id = useRef(crypto.randomUUID());
   return id;
 }
+
+export function DatePicker(props: Props) {
+  return (
+    <PickerContext value={{ ...props }}> {/* expect: render-identity-churn */}
+      <OtherContext value={props.other}>{props.children}</OtherContext>
+    </PickerContext>
+  );
+}

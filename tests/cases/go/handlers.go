@@ -63,3 +63,12 @@ func Lookup(ids []int, index map[int]User) {
 		}
 	}
 }
+
+func saveLines(rows []Row) {
+	for _, row := range rows {
+		line := ""
+		line += row.ID
+		line += row.Name
+		save(line)
+	}
+}

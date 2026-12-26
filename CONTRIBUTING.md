@@ -4,7 +4,7 @@ Bug reports, false positives, missed bottlenecks and new rules are welcome.
 
 ## Setup
 
-Python 3.10+ and Node 16+. The scanner has no dependencies; the tests need `pytest`.
+Python 3.10+ and Node 16+. The scanner has no dependencies; the tests need `pytest`. Go 1.22+ only to run the Go pairs and to rewrite docs/benchmarks.md.
 
 ```bash
 pip install pytest
@@ -31,7 +31,7 @@ node scripts/install.js --dry-run
 
 A new rule also needs its entry in `complexity_scanner/rules.py`: message, fix, before/after example and what to check first. Compare `python3 scripts/evaluate_prs.py --list benchmarks/prs-own.json --list benchmarks/prs-dev.json` before and after. Run `benchmarks/prs-heldout.json` once, when the rule is finished: tuning on it spoils the estimate.
 
-It needs a runnable pair too: `benchmarks/rules/<rule>.py` (or `.js`, `.sh`) with `before`, `after`, `make_input(n)` (`makeInput` in JavaScript; shell pairs get `n` paths) and the size `N` to time. `pytest tests/test_rule_benchmarks.py` checks that the linter flags only `before` and that both return the same. Time it with `python3 scripts/benchmark_rules.py --rule <rule>`; without `--rule` the script measures every pair and rewrites [docs/benchmarks.md](docs/benchmarks.md). A rule whose cost is not the time of one call goes in `NOT_MEASURED` in `scripts/benchmark_rules.py`, with the reason.
+It needs a runnable pair too: `benchmarks/rules/<rule>.py` (or `.js`, `.go`, `.sh`) with `before`, `after`, `make_input(n)` (`makeInput` in JavaScript and Go; shell pairs get `n` paths) and the size `N` to time. `pytest tests/test_rule_benchmarks.py` checks that the linter flags only `before` and that both return the same. Time it with `python3 scripts/benchmark_rules.py --rule <rule>`; without `--rule` the script measures every pair and rewrites [docs/benchmarks.md](docs/benchmarks.md). A rule whose cost is not the time of one call goes in `NOT_MEASURED` in `scripts/benchmark_rules.py`, with the reason.
 
 ## Changing the skill
 

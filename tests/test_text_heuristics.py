@@ -37,6 +37,15 @@ def test_multiline_template_is_skipped():
     assert [f.line for f in scan_text("t.ts", ".ts", lines)] == [5]
 
 
+def test_a_file_does_not_change_what_the_next_one_reports():
+    def nested_loops() -> list[int]:
+        return [f.line for f in scan_text("b.kt", ".kt", ["users.forEach {", "    team.members.forEach { print(it) }", "}"])]
+
+    assert nested_loops() == [2]
+    scan_text("a.kt", ".kt", ["orders.map {", "    team -> team.name", "}"])  # binds `team` in its own callback
+    assert nested_loops() == [2]
+
+
 @pytest.mark.parametrize(
     ("rule", "depth", "python", "typescript"),
     [
@@ -81,3 +90,27 @@ def test_loop_depth_is_the_same_in_every_language(rule: str, depth: int, python:
         if finding.kind == rule
     ]
     assert depths == [depth, depth]
+
+
+@pytest.mark.parametrize(
+    ("suffix", "statement"),
+    [
+        (".go", 'return regexp.MustCompile("a+").MatchString(text)'),
+        (".go", 'return regexp.MatchString("a+", text)'),
+        (".java", 'return Pattern.compile("a+").matcher(text).matches();'),
+        (".java", 'return text.matches("a+");'),
+        (".scala", 'return Pattern.compile("a+").matcher(text).matches()'),
+        (".scala", 'return text.replaceAll("a+", "b")'),
+        (".kt", 'return Pattern.compile("a+").matcher(text).matches()'),
+        (".kt", 'return Regex("a+").matches(text)'),
+        (".kt", 'return "a+".toRegex().matches(text)'),
+        (".cs", 'return new Regex("a+").IsMatch(text);'),
+        (".rs", 'return Regex::new("a+").unwrap().is_match(text);'),
+    ],
+)
+def test_a_call_that_compiles_a_pattern_is_known_in_and_out_of_a_loop(suffix: str, statement: str) -> None:
+    """The two rules keep a list of these calls each."""
+    alone = ["func check(text) {", "    " + statement, "}"]
+    in_a_loop = ["func check(text) {", "    while (next()) {", "        " + statement, "    }", "}"]
+    assert [finding.kind for finding in scan_text("check" + suffix, suffix, alone)] == ["regex-compile-per-call"]
+    assert [finding.kind for finding in scan_text("check" + suffix, suffix, in_a_loop)] == ["regex-compile-in-loop"]

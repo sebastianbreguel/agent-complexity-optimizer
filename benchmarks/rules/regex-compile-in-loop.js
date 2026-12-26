@@ -1,4 +1,4 @@
-// Count the lines with an error code. V8 caches compiled patterns by their text, so the gap is smaller than in Go or Java.
+// Count the lines with an error code. V8 caches compiled patterns by their text, so this measures the lookup and not a compilation.
 const N = 200000;
 
 function makeInput(n) {

@@ -53,3 +53,12 @@ def paths(depth, path)
   return [path] if depth == 0
   paths(depth - 1, path + [0]) + paths(depth - 1, path + [1])
 end
+
+def export(rows)
+  rows.each do |row|
+    options = []
+    options += [row.parent] if row.parent
+    options += [row.owner] if row.owner
+    save(options)
+  end
+end

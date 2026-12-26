@@ -8,7 +8,7 @@ from itertools import repeat
 from pathlib import Path
 
 from .baseline import mark_new, read_baseline, write_baseline
-from .discovery import DEFAULT_EXCLUDES, changed_source_files, is_generated, is_test_path, list_source_files, read_text
+from .discovery import DEFAULT_EXCLUDES, changed_source_files, is_generated, is_test_path, list_source_files, read_text, without_inline_tests
 from .findings import Finding
 from .ranking import annotate, density, hotspots, rank
 from .report import Report, render_json, render_lines, render_markdown
@@ -60,6 +60,8 @@ def scan_files(root: Path, paths: list[Path], include_tests: bool) -> ScanResult
         if text is None:
             continue
         lines = text.splitlines()
+        if path.suffix == ".rs" and not include_tests:
+            lines = without_inline_tests(lines)
         if is_generated(path, lines):
             result.generated_paths.append(relpath)
             continue

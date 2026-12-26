@@ -12,9 +12,11 @@ from .text_heuristics import scan_text
 SHELL_SUFFIXES = {".sh", ".bash"}
 CYTHON_SUFFIXES = {".pyx", ".pxi"}
 AST_SUFFIXES = {".py", *CYTHON_SUFFIXES}
+READ_AS = {".mts": ".ts", ".cts": ".ts", ".rake": ".rb"}  # the same language under another suffix
 
 
 def scan_source(path: str, suffix: str, text: str, lines: list[str]) -> list[Finding]:
+    suffix = READ_AS.get(suffix, suffix)
     if suffix in SHELL_SUFFIXES:
         return scan_shell(path, lines)
     if suffix not in AST_SUFFIXES:

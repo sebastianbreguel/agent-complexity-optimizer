@@ -8,3 +8,11 @@ fn own_data(orders: &[Order], users: &[User]) {
         }
     }
 }
+
+fn first_columns(rows: &[Row]) -> Vec<String> {
+    let columns: Vec<String> = match rows.first() {
+        Some(row) => row.columns().map(String::from).collect(),
+        None => vec![],
+    };
+    columns
+}

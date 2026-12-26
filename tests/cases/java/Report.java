@@ -84,3 +84,24 @@ class Report {
     }
     /* end */
 }
+
+class Lines {
+    void saveAll(List<Row> rows) {
+        for (Row row : rows) {
+            String line = "";
+            line += row.id();
+            line += row.name();
+            save(line);
+        }
+    }
+
+    void savePosts(List<User> users) {
+        for (User user : users) {
+            String titles = "";
+            for (Post post : user.posts()) {
+                titles += post.title(); // expect: string-concat-in-loop
+            }
+            save(titles);
+        }
+    }
+}

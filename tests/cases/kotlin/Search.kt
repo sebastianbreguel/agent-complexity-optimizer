@@ -9,3 +9,12 @@ fun attachOwners(orders: List<Order>, owners: List<Owner>) {
     val named = orders.map { order -> owners.firstOrNull { it.id == order.ownerId } } // expect: repeated-scan
     println(named)
 }
+
+fun findOwner(orders: List<Order>, owners: List<Owner>) {
+    for (order in orders) {
+        val match = owners.firstOrNull { // expect: nested-loop
+            it.id == order.ownerId
+        }
+        println(match)
+    }
+}

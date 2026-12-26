@@ -20,7 +20,7 @@ Two parts, one path:
  LINTER (seconds, no setup)          SKILL (your agent)
  analyze_complexity.py <repo>
  ┌──────────────┐   leads   ┌─────────┐   ┌───────┐   ┌─────┐   ┌───────┐
- │ 30 rules,    │ ────────> │ profile │ ─>│ match │ ─>│ fix │ ─>│ prove │
+ │ 32 rules,    │ ────────> │ profile │ ─>│ match │ ─>│ fix │ ─>│ prove │
  │ 17 languages │           └─────────┘   └───────┘   └─────┘   └───────┘
  └──────────────┘            is it hot?   which one?   safely    old vs new
 ```
@@ -119,7 +119,7 @@ All seven were found and measured with the skill's [perf scout mode](skills/comp
 
 ## What It Detects
 
-Every rule has a before/after example, a fix and what to check first, in [docs/rules.md](docs/rules.md) or offline with `--explain RULE`. 26 of the 30 also have a runnable before/after pair with its measured time, in [docs/benchmarks.md](docs/benchmarks.md).
+Every rule has a before/after example, a fix and what to check first, in [docs/rules.md](docs/rules.md) or offline with `--explain RULE`. 28 of the 32 also have a runnable before/after pair with its measured time, in [docs/benchmarks.md](docs/benchmarks.md).
 
 | Languages | What the linter reads | Examples |
 |-----------|-----------------------|--------------------|
@@ -132,7 +132,7 @@ Precision work so leads stay trustworthy on real repos:
 
 - **Python is parsed with its AST** (high confidence). It knows that `for cell in row` walks the outer element (not a cross product), that loops over `range(3)` or `UPPER_CASE` constants are bounded, that `seen: set[str]`, `self.cache = {}` or `users_by_id` are O(1) lookups, and that `while` pagination, loops whose element is a chunk/batch/page (`for chunk in chunks`, `range(0, n, batch_size)`) and `return await` inside a loop are not per-element calls. Names are matched by whole tokens, so `entries` is not a retry and `webpage` is not a page.
 - **The other languages** use line heuristics (low confidence) with the same ideas: strings and comments are blanked out, `Set`/`Map`/`HashSet` declarations are tracked, `repo.find({ where })` is a query and not a loop, and multi-line method chains and signatures are followed. An inner loop over `order.items`, `labels[order.id]` or a list loaded in the same iteration is not a cross product. Other listed extensions (Dart, Elixir, Zig, ...) get the generic patterns only.
-- **Noise is filtered before ranking:** files ignored by `.gitignore`, tests (opt in with `--include-tests`), and generated or minified files are skipped; migrations, seeds and scripts are ranked lower. Lines can be silenced with `complexity: ignore (reason)`.
+- **Noise is filtered before ranking:** files ignored by `.gitignore`, tests (opt in with `--include-tests`; Rust's `#[cfg(test)]` modules too), and generated or minified files are skipped; migrations, seeds and scripts are ranked lower. Lines can be silenced with `complexity: ignore (reason)`.
 
 ## Install
 
@@ -299,7 +299,7 @@ The [original project](https://github.com/Kappaemme-git/codex-complexity-optimiz
 - **Universal installer** — auto-detects agents and writes native config formats
 - **Claude Code marketplace** — first-class plugin support
 - **Ranked hotspots** — findings scored by pattern, loop depth and confidence, grouped by function, with a density that tracks progress
-- **More patterns** — [30 rules](docs/rules.md), including array, numba, Cython and shell patterns taken from merged PRs
+- **More patterns** — [32 rules](docs/rules.md), including array, numba, Cython and shell patterns taken from merged PRs
 - **Precision on real code** — Python AST data-flow hints, type and naming heuristics, `.gitignore`/test/generated filtering
 - **Diff and CI modes** — `--changed`, baselines, `--fail-on`
 - **Measurement** — `measure_growth.py` (time and memory exponents with confidence intervals), profiling and benchmarking guides per language
@@ -309,7 +309,7 @@ The [original project](https://github.com/Kappaemme-git/codex-complexity-optimiz
 
 ## Evaluation
 
-On 97 merged performance PRs by other authors, held out while writing the rules, the linter flags changed code in 13 and explains 9, at 2.8 findings per 1,000 lines. On the maintainer's own 110 PRs, where the new rules come from, it explains 39. Agents with and without the skill are not compared yet. Method and caveats: [docs/evaluation.md](docs/evaluation.md).
+On 97 merged performance PRs by other authors, held out while writing the rules, the linter flags changed code in 13 and explains 9, at 2.8 findings per 1,000 lines. On the maintainer's own 110 PRs, where the new rules come from, it explains 39. Agents with and without the skill are not compared yet. Method, caveats and a comparison with ruff, oxlint, RuboCop and PMD: [docs/evaluation.md](docs/evaluation.md).
 
 ## Roadmap
 
